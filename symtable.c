@@ -30,3 +30,30 @@ void symtable_free(SymTable table)
   free(table->data.key);
   free(table);
 }
+
+// vyhladavanie v avl strome
+SymTableItem *symtable_search(SymTable table, const char *key)
+{
+  if (table == NULL)
+  {
+    return NULL;
+  }
+
+  int cmp = strcmp(key, table->data.key);
+
+  if (cmp == 0)
+  {
+    //najdeny kluc
+    return &(table->data);
+  }
+  else if (cmp < 0)
+  {
+    //kluc je mensi -> lavy podstrom
+    return symtable_search(table->left, key);
+  }
+  else
+  {
+    //kluc je vacsi -> pravy podstrom
+    return symtable_search(table->right, key);
+  }
+}
