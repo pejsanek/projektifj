@@ -1,0 +1,93 @@
+#ifndef AST_H
+#define AST_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include "token.h"
+
+// AST strom pre zakladny jazyk IFJ26.
+
+typedef struct AstNode AstNode;
+
+typedef enum {
+    AST_PROGRAM,
+    AST_FUNCTION,
+    AST_PARAMETER,
+    AST_BLOCK,
+    AST_VAR_DECL,
+    AST_ASSIGN,
+    AST_IF,
+    AST_WHILE,
+    AST_RETURN,
+    AST_EXPR_STMT,
+    AST_CALL,
+    AST_IDENTIFIER,
+    AST_LITERAL,
+    AST_UNARY,
+    AST_BINARY
+} AstKind;
+
+typedef enum {
+    AST_TYPE_UNKNOWN, /* typ este nepozname */
+    AST_TYPE_INT,
+    AST_TYPE_DOUBLE,
+    AST_TYPE_STRING,
+    AST_TYPE_UNIT,
+    AST_TYPE_BOOLEAN /* vysledok porovnavania */
+} AstType;
+
+typedef struct {
+    unsigned int line;
+    unsigned int column;
+} AstLocation;
+
+struct AstNode {
+    AstKind kind;
+    AstLocation location;
+    AstType inferred_type; /* typ doplni semantika */
+    AstNode *next;         /* dalsi uzol v zozname */
+
+    union {
+        struct {
+            AstNode *functions; /* zoznam funkcii */
+        } program;
+
+        struct {
+            char *name;
+            bool is_main;
+            AstNode *params;    /* zoznam parametrov */
+            AstType return_type;/* neznamy, ak nebol uvedeny */
+            bool has_return_type;
+            AstNode *body;      /* blok alebo jeden vyraz ci volanie */
+        } function;
+
+        struct {
+            char *name;
+            AstType type;       /* typ parametra */
+        } parameter;
+
+        struct {
+            AstNode *statements; /* zoznam prikazov */
+        } block;
+
+        struct {
+            char *name;
+            bool is_mutable;     /* true = var, false = val */
+            bool has_type;
+            AstType declared_type;
+            AstNode *initializer;/* vyraz alebo volanie funkcie */
+        } var_decl;
+
+        struct {
+            char *name;
+            AstNode *value;      /* vyraz alebo volanie funkcie */
+        } assign;
+
+        struct {
+            AstNode *condition;
+            AstNode *then_block; /* blok prikazov */
+            AstNode *else_block; /* blok else je povinny */
+        } if_stmt;
+
+        struct {
+            AstNode *condition;
