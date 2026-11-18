@@ -58,7 +58,7 @@ static struct bst_node *rotate_left(struct bst_node *x)
 
 static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, bool *success)
 {
-  // prazdne miesto -> vytvorime novy uzol
+  // 1. prazdne miesto -> vytvorime novy uzol
   if (node == NULL)
   {
     struct bst_node *new_node = malloc(sizeof(struct bst_node));
@@ -89,7 +89,7 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
     return new_node;
   }
 
-  // porovnanie klucov
+  // 2. porovnanie klucov
   int cmp = strcmp(item.key, node->data.key);
 
   if (cmp < 0)
@@ -109,8 +109,41 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
     return node;
   }
 
+  // 3. aktualizacia vysky uzla
+  node->height = 1 + max(get_height(node->left), get_height(node->right));
+
+  // 4. balancny faktor
+  int balance = get_height(node->left) - get_height(node->right);
+
+  // 5. vyvazenie, rotacie
+  // LL pripad
+  if ((balance > 1) && (strcmp(item.key, node->left->data.key) < 0))
+  {
+    return rotate_right(node);
+  }
+
+  // RR pripad
+  if ((balance < -1) && (strcmp(item.key, node->right->data.key) > 0))
+  {
+    return rotate_left(node);
+  }
+
+  // LR pripad
+  if ((balance > 1) && (strcmp(item.key, node->left->data.key) > 0))
+  {
+    node->left = rotate_left(node->left);
+    return rotate_right(node);
+  }
+
+  // RL pripad
+  if ((balance < -1) && (strcmp(item.key, node->right->data.key) < 0))
+  {
+    node->right = rotate_right(node->right);
+    return rotate_left(node);
+  }
+
   return node;
-};
+}
 
 // rekurzivne uvolnenie tabulky symbolov
 void symtable_free(SymTable table)
