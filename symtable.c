@@ -181,4 +181,11 @@ SymTableItem *symtable_search(SymTable table, const char *key)
     // kluc je vacsi -> pravy podstrom
     return symtable_search(table->right, key);
   }
-}
+}  
+
+bool symtable_insert(SymTable * table, SymTableItem item)
+  {
+    bool success = false;
+    *table = bst_insert(*table, item, &success);
+    return success;
+  }
