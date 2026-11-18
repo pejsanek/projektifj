@@ -23,7 +23,7 @@ typedef struct bst_node
 // operacie nad tabulkou symbolov
 SymTable symtable_init(void);
 SymTableItem *symtable_search(SymTable table, const char *key);
-bool symtable_insert(SymTable table, SymTableItem item);
+bool symtable_insert(SymTable *table, SymTableItem item);
 void symtable_free(SymTable table);
 
 #endif

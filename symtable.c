@@ -49,8 +49,8 @@ static struct bst_node *rotate_left(struct bst_node *x)
   x->right = T2;
 
   // aktualizacia vysok
-  x->height = max(get_height(y->left), get_height(y->right)) + 1;
-  y->height = max(get_height(x->left), get_height(x->right)) + 1;
+  x->height = max(get_height(x->left), get_height(x->right)) + 1;
+  y->height = max(get_height(y->left), get_height(y->right)) + 1;
 
   // y je novy koren podstromu
   return y;
@@ -95,12 +95,27 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
   if (cmp < 0)
   {
     // vkladanie do lava
-    node->left = bst_insert(node->left, item, success);
+    bool sub_success = true;
+    struct bst_node *res = bst_insert(node->left, item, &sub_success);
+    if (!sub_success)
+    {
+      *success = false;
+      return node; // povodny uzol nezmeneny
+    }
+    node->left = res;
   }
+
   else if (cmp > 0)
   {
     // vkladanie do prava
-    node->right = bst_insert(node->right, item, success);
+    bool sub_success = true;
+    struct bst_node *res = bst_insert(node->right, item, &sub_success);
+    if (!sub_success)
+    {
+      *success = false;
+      return node; // povodny uzol nezmeneny
+    }
+    node->right = res;
   }
   else
   {
@@ -181,11 +196,11 @@ SymTableItem *symtable_search(SymTable table, const char *key)
     // kluc je vacsi -> pravy podstrom
     return symtable_search(table->right, key);
   }
-}  
+}
 
-bool symtable_insert(SymTable * table, SymTableItem item)
-  {
-    bool success = false;
-    *table = bst_insert(*table, item, &success);
-    return success;
-  }
+bool symtable_insert(SymTable *table, SymTableItem item)
+{
+  bool success = false;
+  *table = bst_insert(*table, item, &success);
+  return success;
+}
