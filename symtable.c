@@ -55,6 +55,63 @@ static struct bst_node *rotate_left(struct bst_node *x)
   // y je novy koren podstromu
   return y;
 }
+
+static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, bool *success)
+{
+  // prazdne miesto -> vytvorime novy uzol
+  if (node == NULL)
+  {
+    struct bst_node *new_node = malloc(sizeof(struct bst_node));
+    if (new_node == NULL)
+    {
+      // zlyhala alokacia
+      *success = false;
+      return NULL;
+    }
+
+    // skopirujeme data struktury
+    new_node->data = item;
+    // duplikujeme kluc
+    new_node->data.key = strdup(item.key);
+    if (new_node->data.key == NULL)
+    {
+      // kopirovanie nepreslo
+      free(new_node);
+      *success = false;
+      return NULL;
+    }
+
+    new_node->height = 1;
+    new_node->left = NULL;
+    new_node->right = NULL;
+
+    *success = true;
+    return new_node;
+  }
+
+  // porovnanie klucov
+  int cmp = strcmp(item.key, node->data.key);
+
+  if (cmp < 0)
+  {
+    // vkladanie do lava
+    node->left = bst_insert(node->left, item, success);
+  }
+  else if (cmp > 0)
+  {
+    // vkladanie do prava
+    node->right = bst_insert(node->right, item, success);
+  }
+  else
+  {
+    // kluc uz existuje
+    *success = false;
+    return node;
+  }
+
+  return node;
+};
+
 // rekurzivne uvolnenie tabulky symbolov
 void symtable_free(SymTable table)
 {
