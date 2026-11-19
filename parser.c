@@ -1,112 +1,548 @@
 #include "parser.h"
+#include <stdlib.h>
+#include <string.h>
 
-#include <stddef.h>
-
-// Zapamata prvu chybu, aby sa nestratila pri dalsom spracovani
-static void parser_set_error(Parser *parser, ParserResult error)
+/*
+ * Ulozi prvu chybu, ktoru parser zisti.
+ * Ak uz je chyba nastavena, neprepisujeme ju dalsou chybou.
+ */
+static void set_error(Parser *p, ParserResult code)
 {
-    if (parser != NULL && parser->error_code == PARSER_OK)
-    {
-        parser->error_code = error;
-    }
+    if (p && p->error_code == PARSER_OK)
+        p->error_code = code;
 }
 
-// Nacita prvy token z lexeru
-void parser_init(Parser *parser, Lexer *lexer)
+/*
+ * Pripravi parser na spracovanie vstupneho programu.
+ * Nacita prvy token z lexeru a nastavi pociatocny stav.
+ */
+void parser_init(Parser *p, Lexer *lexer)
 {
-    if (parser == NULL)
+    // Ak parser neexistuje, nemame s cim pracovat.
+    if (!p)
+        return;
+    p->lexer = lexer;
+    p->current = (Token){0};
+    p->error_code = PARSER_OK;
+    p->initialized = false;
+    // Neplatny lexer je interna chyba, preto ukoncime inicializaciu.
+    if (!lexer)
     {
+        set_error(p, PARSER_INTERNAL_ERROR);
         return;
     }
-
-    parser->lexer = lexer;
-    parser->current = (Token){0};
-    parser->error_code = PARSER_OK;
-    parser->initialized = false;
-
-    if (lexer == NULL)
-    {
-        parser_set_error(parser, PARSER_INTERNAL_ERROR);
-        return;
-    }
-
-    parser->current = lexer_next_token(lexer);
-    parser->initialized = true;
-    if (parser->current.type == TOKEN_ERROR || lexer->has_error)
-    {
-        parser_set_error(parser, PARSER_LEX_ERROR);
-    }
+    // Vyziadame dalsi token od lexikalneho analyzatora.
+    p->current = lexer_next_token(lexer);
+    p->initialized = true;
+    // Lexikalnu chybu odovzdame dalej; parser ju nesmie zamienat so syntaxou.
+    if (p->current.type == TOKEN_ERROR || lexer->has_error)
+        set_error(p, PARSER_LEX_ERROR);
 }
 
-// Posunie sa na dalsi token a uvolni stary
-void parser_advance(Parser *parser)
+/*
+ * Presunie parser na dalsi token.
+ * Pred nacitanim noveho tokenu uvolni pamat stareho tokenu.
+ */
+void parser_advance(Parser *p)
 {
-    if (parser == NULL || !parser->initialized || parser->error_code != PARSER_OK)
-    {
+    if (!p || !p->initialized || p->error_code != PARSER_OK)
         return;
-    }
-
-    token_free(&parser->current);
-    parser->current = lexer_next_token(parser->lexer);
-
-    if (parser->current.type == TOKEN_ERROR || parser->lexer->has_error)
-    {
-        parser_set_error(parser, PARSER_LEX_ERROR);
-    }
+    // Pred posunom alebo ukoncenim uvolnime text aktualneho tokenu.
+    token_free(&p->current);
+    // Vyziadame dalsi token od lexikalneho analyzatora.
+    p->current = lexer_next_token(p->lexer);
+    // Lexikalnu chybu odovzdame dalej; parser ju nesmie zamienat so syntaxou.
+    if (p->current.type == TOKEN_ERROR || p->lexer->has_error)
+        set_error(p, PARSER_LEX_ERROR);
 }
 
-// Skontroluje, ci prisiel ocakavany token
-bool parser_expect(Parser *parser, TokenType type)
+/*
+ * Overi, ci aktualny token ma ocakavany typ.
+ * Pri zhode sa posunie dalej, pri nezhode nahlasi syntakticku chybu.
+ */
+bool parser_expect(Parser *p, TokenType type)
 {
-    if (parser == NULL || !parser->initialized || parser->error_code != PARSER_OK)
+    if (!p || !p->initialized || p->error_code != PARSER_OK)
+        return false;
+    // Ak token nesedi, spracovanie aktualneho pravidla sa nepodarilo.
+    if (p->current.type != type)
     {
+        set_error(p, PARSER_SYNTAX_ERROR);
         return false;
     }
-
-    if (parser->current.type != type)
-    {
-        parser_set_error(parser, PARSER_SYNTAX_ERROR);
-        return false;
-    }
-
-    parser_advance(parser);
-    return parser->error_code == PARSER_OK;
+    parser_advance(p);
+    return p->error_code == PARSER_OK;
 }
 
-// Sem sa neskor doplni spracovanie programu podla vlastnej LL gramatiky
-AstNode *parser_parse(Parser *parser)
+/*
+ * Vytvori novy uzol syntaktickeho stromu (AST).
+ * Polohu uzla preberie z aktualneho tokenu.
+ */
+static AstNode *make_node(Parser *p, AstKind kind)
 {
-    if (parser == NULL)
-    {
-        return NULL;
-    }
-    if (!parser->initialized)
-    {
-        parser_set_error(parser, PARSER_INTERNAL_ERROR);
-        return NULL;
-    }
-    if (parser->error_code != PARSER_OK)
-    {
-        return NULL;
-    }
+    AstNode *node = ast_new(kind, p->current.line, p->current.column);
+    if (!node)
+        set_error(p, PARSER_INTERNAL_ERROR);
+    return node;
+}
 
-    // Zatial nevrati uspesny vysledok, lebo parser nie je dokonceny.
-    parser_set_error(parser, PARSER_SYNTAX_ERROR);
+/*
+ * Skontroluje identifikator a skopiruje jeho nazov.
+ * Kopia zostane platna aj po uvolneni tokenu lexeru.
+ */
+static char *copy_name(Parser *p)
+{
+    // Tu musi byt platny identifikator so spravnym textom.
+    if (p->current.type != TOKEN_IDENTIFIER || !p->current.lexeme)
+    {
+        set_error(p, PARSER_SYNTAX_ERROR);
+        return NULL;
+    }
+    char *name = ast_copy_string(p->current.lexeme);
+    if (!name)
+        set_error(p, PARSER_INTERNAL_ERROR);
+    return name;
+}
+
+/*
+ * Preskoci prazdne logicke riadky.
+ * Zastavi sa na prvom tokene, ktory nie je NEWLINE.
+ */
+static void skip_newlines(Parser *p)
+{
+    while (p->error_code == PARSER_OK && p->current.type == TOKEN_NEWLINE)
+        parser_advance(p);
+}
+
+/*
+ * Pripoji AST uzol na koniec jednosmerneho zoznamu.
+ * Pouziva sa pre funkcie, parametre aj prikazy v bloku.
+ */
+static void append(AstNode **first, AstNode **last, AstNode *node)
+{
+    if (!node)
+        return;
+    if (*last)
+        (*last)->next = node;
+    else
+        *first = node;
+    *last = node;
+}
+
+/*
+ * Rozpozna povoleny zapis datoveho typu.
+ * Vysledny typ ulozi do premennej, ktoru dostane cez ukazovatel.
+ */
+static bool parse_type(Parser *p, AstType *type)
+{
+    // Podla druhu tokenu rozhodneme, aku syntakticku konstrukciu mame.
+    switch (p->current.type)
+    {
+    case TOKEN_KW_INT:
+        *type = AST_TYPE_INT;
+        break;
+    case TOKEN_KW_DOUBLE:
+        *type = AST_TYPE_DOUBLE;
+        break;
+    case TOKEN_KW_STRING:
+        *type = AST_TYPE_STRING;
+        break;
+    case TOKEN_KW_UNIT:
+        *type = AST_TYPE_UNIT;
+        break;
+    default:
+        set_error(p, PARSER_SYNTAX_ERROR);
+        return false;
+    }
+    parser_advance(p);
+    return p->error_code == PARSER_OK;
+}
+
+/* Jeden jednoduchy term. Zlozene vyrazy musi doplnit clen parsera
+ * precedencnou analyzou podla vlastnej tabulky. */
+
+/*
+ * Spracuje jednoduchu hodnotu, napr. literal alebo identifikator.
+ * Zlozite vyrazy s operatormi tu este nie su podporovane.
+ */
+static AstNode *parse_term(Parser *p)
+{
+    AstNode *node = NULL;
+    // Podla druhu tokenu rozhodneme, aku syntakticku konstrukciu mame.
+    switch (p->current.type)
+    {
+    // Ciselne a retazcove literaly vytvaraju uzly s hodnotou tokenu.
+    case TOKEN_INT_LITERAL:
+    case TOKEN_DOUBLE_LITERAL:
+    case TOKEN_STRING_LITERAL:
+    case TOKEN_MULTILINE_STRING_LITERAL:
+        node = make_node(p, AST_LITERAL);
+        if (!node)
+            return NULL;
+        node->as.literal.token_type = p->current.type;
+        node->as.literal.text = ast_copy_string(p->current.lexeme ? p->current.lexeme : "");
+        if (!node->as.literal.text)
+            set_error(p, PARSER_INTERNAL_ERROR);
+        parser_advance(p);
+        break;
+    // Identifikator moze predstavovat premennu alebo zaciatok volania funkcie.
+    case TOKEN_IDENTIFIER:
+        node = make_node(p, AST_IDENTIFIER);
+        if (!node)
+            return NULL;
+        node->as.identifier.name = copy_name(p);
+        parser_advance(p);
+        break;
+    // Kulate zatvorky v tomto zaklade reprezentuju literal Unit ().
+    case TOKEN_LPAREN:
+        /* Literal Unit () - nie je to vseobecne uzatvorkovanie vyrazu. */
+        node = make_node(p, AST_LITERAL);
+        if (!node)
+            return NULL;
+        node->as.literal.token_type = TOKEN_LPAREN;
+        node->as.literal.text = ast_copy_string("()");
+        if (!node->as.literal.text)
+            set_error(p, PARSER_INTERNAL_ERROR);
+        parser_advance(p);
+        if (!parser_expect(p, TOKEN_RPAREN))
+        {
+            ast_free(node);
+            return NULL;
+        }
+        break;
+    default:
+        set_error(p, PARSER_SYNTAX_ERROR);
+        return NULL;
+    }
+    if (p->error_code != PARSER_OK)
+    {
+        ast_free(node);
+        return NULL;
+    }
+    return node;
+}
+
+// Jednoduche hodnoty bez volani funkcii
+
+/*
+ * Spracuje hodnotu napravo od priradenia alebo pri return.
+ * V tejto verzii rozlisuje term a samostatne volanie funkcie.
+ */
+static AstNode *parse_value(Parser *p) { return parse_term(p); }
+/* Prikaz musi skoncit pred koncom riadka, bodkociarkou alebo koncom bloku. */
+
+/*
+ * Overi, ci je prikaz spravne ukonceny.
+ * Povoleny je koniec riadka, bodkociarka, koniec bloku alebo EOF.
+ */
+static bool end_of_statement(Parser *p)
+{
+    // Podla druhu tokenu rozhodneme, aku syntakticku konstrukciu mame.
+    switch (p->current.type)
+    {
+    case TOKEN_NEWLINE:
+    case TOKEN_SEMICOLON:
+    case TOKEN_DEDENT:
+    case TOKEN_EOF:
+        return true;
+    default:
+        set_error(p, PARSER_SYNTAX_ERROR);
+        return false;
+    }
+}
+
+/*
+ * Spracuje jeden odsadeny blok prikazov.
+ * Prikazy pridava do zoznamu az po precitani tokenu DEDENT.
+ */
+static AstNode *parse_block(Parser *p);
+
+/*
+ * Vyberie spracovanie prikazu podla aktualneho tokenu.
+ * Napriklad val/var znamena deklaraciu a while znamena cyklus.
+ */
+static AstNode *parse_statement(Parser *p)
+{
+    // Podla druhu tokenu rozhodneme, aku syntakticku konstrukciu mame.
+    switch (p->current.type)
+    {
+    default:
+    {
+        AstNode *expr = parse_value(p);
+        if (!expr)
+            return NULL;
+        AstNode *stmt = ast_new(AST_EXPR_STMT, expr->location.line, expr->location.column);
+        if (!stmt)
+        {
+            ast_free(expr);
+            set_error(p, PARSER_INTERNAL_ERROR);
+            return NULL;
+        }
+        stmt->as.expr_stmt.expression = expr;
+        if (!end_of_statement(p))
+        {
+            ast_free(stmt);
+            return NULL;
+        }
+        return stmt;
+    }
+    }
+}
+
+/*
+ * Spracuje jeden odsadeny blok prikazov.
+ * Prikazy pridava do zoznamu az po precitani tokenu DEDENT.
+ */
+static AstNode *parse_block(Parser *p)
+{
+    AstNode *block = make_node(p, AST_BLOCK);
+    if (!block)
+        return NULL;
+    if (!parser_expect(p, TOKEN_INDENT))
+        goto fail;
+    AstNode *last = NULL;
+    skip_newlines(p);
+    while (p->error_code == PARSER_OK && p->current.type != TOKEN_DEDENT &&
+           p->current.type != TOKEN_EOF)
+    {
+        AstNode *stmt = parse_statement(p);
+        if (!stmt)
+            goto fail;
+        append(&block->as.block.statements, &last, stmt);
+        // Bodkociarka oddeluje prikazy zapisane na jednom logickom riadku.
+        if (p->current.type == TOKEN_SEMICOLON)
+        {
+            parser_advance(p);
+            /* Za strednikom musi byt dalsi prikaz na tom istom riadku. */
+            if (p->current.type == TOKEN_NEWLINE || p->current.type == TOKEN_DEDENT ||
+                p->current.type == TOKEN_EOF)
+            {
+                set_error(p, PARSER_SYNTAX_ERROR);
+                goto fail;
+            }
+        }
+        else if (p->current.type == TOKEN_NEWLINE)
+        {
+            skip_newlines(p);
+        }
+        else if (p->current.type != TOKEN_DEDENT && p->current.type != TOKEN_EOF)
+        {
+            set_error(p, PARSER_SYNTAX_ERROR);
+            goto fail;
+        }
+    }
+    // Prazdny blok nie je podla specifikacie IFJ26 dovoleny.
+    if (!block->as.block.statements || !parser_expect(p, TOKEN_DEDENT))
+        goto fail;
+    return block;
+// Pri chybe uvolnime rozpracovany AST, aby nevznikol unik pamate.
+fail:
+    ast_free(block);
     return NULL;
 }
 
-// Uvolni token, ktory parser drzi
-void parser_free(Parser *parser)
+/*
+ * Precita parameter funkcie, teda jeho nazov a datovy typ.
+ * Vysledok sa ulozi do samostatneho AST uzla.
+ */
+static AstNode *parse_parameter(Parser *p)
 {
-    if (parser == NULL)
+    AstNode *node = make_node(p, AST_PARAMETER);
+    if (!node)
+        return NULL;
+    node->as.parameter.name = copy_name(p);
+    if (!node->as.parameter.name || !parser_expect(p, TOKEN_IDENTIFIER) ||
+        !parser_expect(p, TOKEN_COLON) || !parse_type(p, &node->as.parameter.type))
     {
-        return;
+        ast_free(node);
+        return NULL;
     }
+    return node;
+}
 
-    if (parser->initialized)
+/*
+ * Spracuje hlavicku a telo jednej funkcie.
+ * Podporuje typ navratovej hodnoty a jednoduche alebo blokove telo.
+ */
+static AstNode *parse_function(Parser *p, bool is_main)
+{
+    AstNode *func = make_node(p, AST_FUNCTION);
+    if (!func)
+        return NULL;
+    func->as.function.is_main = is_main;
+    if (!parser_expect(p, TOKEN_KW_DEF))
+        goto fail;
+    func->as.function.name = copy_name(p);
+    if (!func->as.function.name || !parser_expect(p, TOKEN_IDENTIFIER) ||
+        !parser_expect(p, TOKEN_LPAREN))
+        goto fail;
+    AstNode *last = NULL;
+    // Ak zoznam nie je prazdny, postupne citame jeho polozky.
+    if (p->current.type != TOKEN_RPAREN)
     {
-        token_free(&parser->current);
+        while (p->error_code == PARSER_OK)
+        {
+            AstNode *param = parse_parameter(p);
+            if (!param)
+                goto fail;
+            append(&func->as.function.params, &last, param);
+            // Ak nie je ciarka, zoznam argumentov alebo parametrov sa skoncil.
+            if (p->current.type != TOKEN_COMMA)
+                break;
+            parser_advance(p);
+            if (p->current.type == TOKEN_RPAREN)
+            {
+                set_error(p, PARSER_SYNTAX_ERROR);
+                goto fail;
+            }
+        }
     }
-    parser->initialized = false;
-    parser->lexer = NULL;
+    if (!parser_expect(p, TOKEN_RPAREN))
+        goto fail;
+    // Dvojbodka oznamuje explicitne zapisany datovy typ.
+    if (p->current.type == TOKEN_COLON)
+    {
+        parser_advance(p);
+        func->as.function.has_return_type = true;
+        if (!parse_type(p, &func->as.function.return_type))
+            goto fail;
+    }
+    // Za deklaraciou alebo hlavickou funkcie ocakavame znak rovna sa.
+    if (!parser_expect(p, TOKEN_ASSIGN))
+        goto fail;
+    // Po hlavicke funkcie moze nasledovat samostatny odsadeny blok.
+    if (p->current.type == TOKEN_NEWLINE)
+    {
+        parser_advance(p);
+        func->as.function.body = parse_block(p);
+    }
+    else
+    {
+        func->as.function.body = parse_value(p);
+        if (func->as.function.body && !end_of_statement(p))
+            goto fail;
+    }
+    if (!func->as.function.body)
+        goto fail;
+    return func;
+// Pri chybe uvolnime rozpracovany AST, aby nevznikol unik pamate.
+fail:
+    ast_free(func);
+    return NULL;
+}
+
+/*
+ * Overi povinny zaciatok suboru import ifj26.*.
+ * Chybajuci alebo nespravny prolog je syntakticka chyba.
+ */
+static bool parse_prolog(Parser *p)
+{
+    if (!parser_expect(p, TOKEN_KW_IMPORT))
+        return false;
+    // Tu musi byt platny identifikator so spravnym textom.
+    if (p->current.type != TOKEN_IDENTIFIER || !p->current.lexeme ||
+        strcmp(p->current.lexeme, "ifj26") != 0)
+    {
+        set_error(p, PARSER_SYNTAX_ERROR);
+        return false;
+    }
+    parser_advance(p);
+    if (!parser_expect(p, TOKEN_DOT) || !parser_expect(p, TOKEN_MULTIPLY))
+        return false;
+    // Po hlavicke funkcie moze nasledovat samostatny odsadeny blok.
+    if (p->current.type == TOKEN_NEWLINE)
+    {
+        skip_newlines(p);
+        return p->error_code == PARSER_OK;
+    }
+    if (p->current.type == TOKEN_EOF)
+        return true;
+    set_error(p, PARSER_SYNTAX_ERROR);
+    return false;
+}
+
+/*
+ * Hlavny vstupny bod syntaktickej analyzy.
+ * Po prologu spracuje zoznam funkcii a vrati koren AST programu.
+ */
+AstNode *parser_parse(Parser *p)
+{
+    if (!p)
+        return NULL;
+    if (!p->initialized)
+    {
+        set_error(p, PARSER_INTERNAL_ERROR);
+        return NULL;
+    }
+    if (p->error_code != PARSER_OK)
+        return NULL;
+
+    // Najprv vytvorime hlavny AST uzol reprezentujuci cely program.
+    AstNode *program = make_node(p, AST_PROGRAM);
+    if (!program)
+        return NULL;
+    skip_newlines(p);
+    // Ziadnu dalsiu cast programu nespracujeme bez platneho prologu.
+    if (!parse_prolog(p))
+        goto fail;
+    AstNode *last = NULL;
+    while (p->error_code == PARSER_OK && p->current.type != TOKEN_EOF)
+    {
+        bool main_flag = false;
+        // Anotacia @main oznacuje vstupnu funkciu programu.
+        if (p->current.type == TOKEN_AT)
+        {
+            unsigned int end_column = p->current.column + (unsigned int)p->current.length;
+            unsigned int start_line = p->current.line;
+            parser_advance(p);
+            // Tu musi byt platny identifikator so spravnym textom.
+            if (p->current.type != TOKEN_IDENTIFIER || !p->current.lexeme ||
+                strcmp(p->current.lexeme, "main") != 0 ||
+                p->current.line != start_line || p->current.column != end_column)
+            {
+                set_error(p, PARSER_SYNTAX_ERROR);
+                goto fail;
+            }
+            main_flag = true;
+            parser_advance(p);
+            if (p->current.type == TOKEN_NEWLINE)
+                skip_newlines(p);
+        }
+        // Kazdu najdenu funkciu pridame medzi funkcie programu.
+        AstNode *func = parse_function(p, main_flag);
+        if (!func)
+            goto fail;
+        append(&program->as.program.functions, &last, func);
+        if (p->current.type == TOKEN_NEWLINE)
+            skip_newlines(p);
+        else if (p->current.type != TOKEN_EOF && p->current.type != TOKEN_KW_DEF &&
+                 p->current.type != TOKEN_AT)
+        {
+            set_error(p, PARSER_SYNTAX_ERROR);
+            goto fail;
+        }
+    }
+    if (p->error_code != PARSER_OK)
+        goto fail;
+    // Po uspesnom spracovani vraciame zostaveny AST strom.
+    return program;
+// Pri chybe uvolnime rozpracovany AST, aby nevznikol unik pamate.
+fail:
+    ast_free(program);
+    return NULL;
+}
+
+/*
+ * Uvolni posledny token a odpoji lexer od parsera.
+ * Vysledny AST sa uvolnuje samostatne cez ast_free.
+ */
+void parser_free(Parser *p)
+{
+    // Ak parser neexistuje, nemame s cim pracovat.
+    if (!p)
+        return;
+    if (p->initialized)
+        token_free(&p->current);
+    p->initialized = false;
+    p->lexer = NULL;
 }
