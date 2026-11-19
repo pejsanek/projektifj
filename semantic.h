@@ -15,8 +15,8 @@ typedef enum
   ERR_SEM_TYPE = 6,     // typova chyba, odvodenie typu, navratovy typ alebo podmienka
   ERR_SEM_MUT = 7,      // zapis do nemodifikovanej premennej alebo formalneho param
   ERR_SEM_OTHER = 10,   // ostatne semanticke chyby
-  ERR_SEM_INTERNAL = 99 // interna chyba prekladaca neovplyvnena vstupnym programom
-}
+  ERR_INTERNAL = 99 // interna chyba prekladaca neovplyvnena vstupnym programom
+} SemanticResult;
 
 typedef struct ScopeNode
 {

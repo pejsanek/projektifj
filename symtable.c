@@ -61,6 +61,11 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
   // 1. prazdne miesto -> vytvorime novy uzol
   if (node == NULL)
   {
+    if (!item.key)
+    {
+      *success = false;
+      return NULL;
+    }
     struct bst_node *new_node = malloc(sizeof(struct bst_node));
     if (new_node == NULL)
     {
@@ -71,6 +76,7 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
 
     // skopirujeme data struktury
     new_node->data = item;
+
     // duplikujeme kluc
     new_node->data.key = strdup(item.key);
     if (new_node->data.key == NULL)
@@ -168,13 +174,14 @@ void symtable_free(SymTable table)
   symtable_free(table->left);
   symtable_free(table->right);
   free(table->data.key);
+  free(table->data.param_types);
   free(table);
 }
 
 // vyhladavanie v avl strome
 SymTableItem *symtable_search(SymTable table, const char *key)
 {
-  if (table == NULL)
+  if (table == NULL || key == NULL)
   {
     return NULL;
   }
@@ -200,6 +207,10 @@ SymTableItem *symtable_search(SymTable table, const char *key)
 
 bool symtable_insert(SymTable *table, SymTableItem item)
 {
+  if (table == NULL)
+  {
+    return false;
+  }
   bool success = false;
   *table = bst_insert(*table, item, &success);
   return success;
