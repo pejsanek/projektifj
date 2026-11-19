@@ -154,6 +154,172 @@ static SemanticResult register_functions(SemanticContext *cntxt, AstNode *root)
   return SEM_OK;
 }
 
+static SemanticResult analyze_stmt(SemanticContext *cntxt, AstNode *stmt)
+{
+  if (!cntxt)
+  {
+    return ERR_INTERNAL;
+  }
+
+  for (AstNode *curr = stmt; curr != NULL; curr = curr->next)
+  {
+    SemanticResult res = SEM_OK;
+
+    switch (curr->kind)
+    {
+    case AST_BLOCK:
+    {
+      res = scope_push(cntxt);
+      if (res != SEM_OK)
+      {
+        return res;
+      }
+
+      if (curr->as.block.statements != NULL)
+      {
+        res = analyze_stmt(cntxt, curr->as.block.statements);
+        if (res != SEM_OK)
+        {
+          scope_pop(cntxt);
+          return res;
+        }
+      }
+
+      scope_pop(cntxt);
+      break;
+    }
+
+    case AST_VAR_DECL:
+    {
+      if (!cntxt->current_scope)
+      {
+        return ERR_INTERNAL;
+      }
+      
+      const char *name = curr->as.var_decl.name;
+      if (!name)
+      {
+        return ERR_INTERNAL;
+      }
+
+      // premenna/konstanta nesmie byt redefinovana v rovnakom scope
+      if (cntxt->current_scope && symtable_search(cntxt->current_scope->table, name) != NULL)
+      {
+        return ERR_SEM_REDEF;
+      }
+
+      AstType init_type = AST_TYPE_UNKNOWN;
+      if (curr->as.var_decl.initializer != NULL)
+      {
+        res = analyze_expr(cntxt, curr->as.var_decl.initializer, &init_type);
+        if (res != SEM_OK)
+        {
+          return res;
+        }
+      }
+
+      // overenie zhody s explicitnym typom (ak je uvedeny)
+      AstType final_type = init_type;
+      if (curr->as.var_decl.has_type)
+      {
+        final_type = curr->as.var_decl.declared_type;
+        if (curr->as.var_decl.initializer != NULL && init_type != final_type)
+        {
+          return ERR_SEM_TYPE;
+        }
+      }
+      else if (final_type == AST_TYPE_UNKNOWN)
+      {
+        return ERR_SEM_TYPE;
+      }
+
+      SymTableItem item = {
+          .key = (char *)name,
+          .data_type = (int)final_type,
+          .is_function = false,
+          .is_mutable = curr->as.var_decl.is_mutable, // true - var, false - val
+          .is_main = false,
+          .has_explicit_type = curr->as.var_decl.has_type,
+          .param_count = 0,
+          .param_types = NULL,
+      };
+
+      if (!symtable_insert(&cntxt->current_scope->table, item))
+      {
+        return ERR_INTERNAL;
+      }
+      break;
+    }
+
+    case AST_ASSIGN:
+    {
+      const char *name = curr->as.assign.name;
+      if (!name)
+      {
+        return ERR_INTERNAL;
+      }
+
+      SymTableItem *sym = scope_lookup(cntxt, name);
+      if (sym == NULL || sym->is_function)
+      {
+        return ERR_SEM_UNDEF;
+      }
+
+      if (!sym->is_mutable)
+      {
+        return ERR_SEM_TYPE;
+      }
+
+      AstType rhs_type = AST_TYPE_UNKNOWN;
+      res = analyze_expr(cntxt, curr->as.assign.value, &rhs_type);
+      if (res != SEM_OK)
+      {
+        return res;
+      }
+
+      if (rhs_type != (AstType)sym->data_type)
+      {
+        return ERR_SEM_TYPE;
+      }
+      break;
+    }
+
+    case AST_RETURN:
+    {
+      cntxt->has_return_stmt = true;
+
+      if (curr->as.return_stmt.value != NULL)
+      {
+        AstType ret_type = AST_TYPE_UNKNOWN;
+        res = analyze_expr(cntxt, curr->as.return_stmt.value, &ret_type);
+        if (res != SEM_OK)
+        {
+          return res;
+        }
+
+        if (cntxt->current_func_ret == AST_TYPE_UNIT || ret_type != cntxt->current_func_ret)
+        {
+          return ERR_SEM_TYPE;
+        }
+      }
+      else
+      {
+        if (cntxt->current_func_ret != AST_TYPE_UNIT)
+        {
+          return ERR_SEM_TYPE;
+        }
+      }
+      break;
+    }
+
+    default:
+      break;
+    }
+  }
+
+  return SEM_OK;
+}
+
 static SemanticResult analyze_function(SemanticContext *cntxt, AstNode *fn)
 {
   if (!cntxt || !fn || fn->kind != AST_FUNCTION)
@@ -191,7 +357,7 @@ static SemanticResult analyze_function(SemanticContext *cntxt, AstNode *fn)
       return ERR_SEM_REDEF;
     }
     SymTableItem item = {
-        .key = param_name,
+        .key = (char *)param_name,
         .data_type = (int)param->as.parameter.type,
         .is_function = false,
         .is_mutable = false,

@@ -2,7 +2,24 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Inicializácia prázdnej tabuľky symbolov
+// pomocna fn na kopirovanie
+static char *copy_string(const char *src)
+{
+  if (!src)
+  {
+    return NULL;
+  }
+  size_t len = strlen(src) + 1;
+  char *dst = malloc(len);
+  if (!dst)
+  {
+    return NULL;
+  }
+  memcpy(dst, src, len);
+  return dst;
+}
+
+// inicializacia prazdnej tabulky symbolov
 SymTable symtable_init(void)
 {
   return NULL;
@@ -78,7 +95,7 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
     new_node->data = item;
 
     // duplikujeme kluc
-    new_node->data.key = strdup(item.key);
+    new_node->data.key = copy_string(item.key);
     if (new_node->data.key == NULL)
     {
       // kopirovanie nepreslo
