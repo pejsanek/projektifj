@@ -154,11 +154,108 @@ static SemanticResult register_functions(SemanticContext *cntxt, AstNode *root)
   return SEM_OK;
 }
 
-SemanticResult semantic_analyze(SemanticContext *cntxt, AstNode *root)
+static SemanticResult analyze_function(SemanticContext *cntxt, AstNode *fn)
 {
-  if (!cntxt || !root)
+  if (!cntxt || !fn || fn->kind != AST_FUNCTION)
   {
     return ERR_INTERNAL;
   }
-  return register_functions(cntxt, root);
+
+  // 1. nastavenie kontextu funkcie
+  cntxt->has_explicit_ret = fn->as.function.has_return_type;
+  cntxt->current_func_ret = fn->as.function.has_return_type
+                                ? fn->as.function.return_type
+                                : AST_TYPE_UNIT;
+  cntxt->has_return_stmt = false;
+
+  // 2. otvorenie scopu pre lok symboly
+  SemanticResult res = scope_push(cntxt);
+  if (res != SEM_OK)
+  {
+    return res;
+  }
+
+  // 3. vlozenie parametrov do scopu
+  for (AstNode *param = fn->as.function.params; param; param = param->next)
+  {
+    const char *param_name = param->as.parameter.name;
+    if (!param_name)
+    {
+      scope_pop(cntxt);
+      return ERR_INTERNAL;
+    }
+
+    if (symtable_search(cntxt->current_scope->table, param_name) != NULL)
+    {
+      scope_pop(cntxt);
+      return ERR_SEM_REDEF;
+    }
+    SymTableItem item = {
+        .key = param_name,
+        .data_type = (int)param->as.parameter.type,
+        .is_function = false,
+        .is_mutable = false,
+        .is_main = false,
+        .has_explicit_type = true,
+        .param_count = 0,
+        .param_types = NULL,
+    };
+
+    if (!symtable_insert(&cntxt->current_scope->table, item))
+    {
+      scope_pop(cntxt);
+      return ERR_INTERNAL;
+    }
+  }
+
+  // 4. analyza tela funkcie
+  if (fn->as.function.body != NULL)
+  {
+    res = analyze_stmt(cntxt, fn->as.function.body);
+    if (res != SEM_OK)
+    {
+      scope_pop(cntxt);
+      return res;
+    }
+  }
+
+  // 5. zatvorenie scopu
+  res = scope_pop(cntxt);
+  if (res != SEM_OK)
+  {
+    return res;
+  }
+
+  // 6. ak fn vracia hodnotu musi mat return
+  if (cntxt->current_func_ret != AST_TYPE_UNIT && !cntxt->has_return_stmt)
+  {
+    return ERR_SEM_TYPE;
+  }
+
+  return SEM_OK;
+}
+
+SemanticResult semantic_analyze(SemanticContext *cntxt, AstNode *root)
+{
+  if (!cntxt || !root || root->kind != AST_PROGRAM)
+  {
+    return ERR_INTERNAL;
+  }
+
+  SemanticResult res = register_functions(cntxt, root);
+  if (res != SEM_OK)
+  {
+    return res;
+  }
+
+  for (AstNode *fn = root->as.program.functions; fn; fn = fn->next)
+  {
+    res = analyze_function(cntxt, fn);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+  }
+
+  return SEM_OK;
 }
