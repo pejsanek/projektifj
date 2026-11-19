@@ -294,6 +294,34 @@ fail:
 }
 
 /*
+ * Spracuje podmienku if s vetvami then a else.
+ * V zakladnej verzii IFJ26 je vetva else povinna.
+ */
+static AstNode *parse_if_statement(Parser *p)
+{
+    AstNode *node = make_node(p, AST_IF);
+    if (!node)
+        return NULL;
+    parser_advance(p);
+    node->as.if_stmt.condition = parse_value(p);
+    if (!node->as.if_stmt.condition || !parser_expect(p, TOKEN_KW_THEN) ||
+        !parser_expect(p, TOKEN_NEWLINE))
+        goto fail;
+    node->as.if_stmt.then_block = parse_block(p);
+    if (!node->as.if_stmt.then_block || !parser_expect(p, TOKEN_KW_ELSE) ||
+        !parser_expect(p, TOKEN_NEWLINE))
+        goto fail;
+    node->as.if_stmt.else_block = parse_block(p);
+    if (!node->as.if_stmt.else_block)
+        goto fail;
+    return node;
+// Pri chybe uvolnime rozpracovany AST, aby nevznikol unik pamate.
+fail:
+    ast_free(node);
+    return NULL;
+}
+
+/*
  * Rozlisi priradenie a samostatny prikaz zacinajuci identifikatorom.
  * Podla nasledujuceho tokenu vytvori prislusny AST uzol.
  */
@@ -365,6 +393,8 @@ static AstNode *parse_statement(Parser *p)
     case TOKEN_KW_VAL:
     case TOKEN_KW_VAR:
         return parse_declaration(p);
+    case TOKEN_KW_IF:
+        return parse_if_statement(p);
     // Identifikator moze predstavovat premennu alebo zaciatok volania funkcie.
     case TOKEN_IDENTIFIER:
         return parse_identifier_statement(p);
