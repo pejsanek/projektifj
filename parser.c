@@ -322,6 +322,30 @@ fail:
 }
 
 /*
+ * Spracuje cyklus while.
+ * Za klucovym slovom do nasleduje odsadeny blok prikazov.
+ */
+static AstNode *parse_while_statement(Parser *p)
+{
+    AstNode *node = make_node(p, AST_WHILE);
+    if (!node)
+        return NULL;
+    parser_advance(p);
+    node->as.while_stmt.condition = parse_value(p);
+    if (!node->as.while_stmt.condition || !parser_expect(p, TOKEN_KW_DO) ||
+        !parser_expect(p, TOKEN_NEWLINE))
+        goto fail;
+    node->as.while_stmt.body = parse_block(p);
+    if (!node->as.while_stmt.body)
+        goto fail;
+    return node;
+// Pri chybe uvolnime rozpracovany AST, aby nevznikol unik pamate.
+fail:
+    ast_free(node);
+    return NULL;
+}
+
+/*
  * Rozlisi priradenie a samostatny prikaz zacinajuci identifikatorom.
  * Podla nasledujuceho tokenu vytvori prislusny AST uzol.
  */
@@ -395,6 +419,8 @@ static AstNode *parse_statement(Parser *p)
         return parse_declaration(p);
     case TOKEN_KW_IF:
         return parse_if_statement(p);
+    case TOKEN_KW_WHILE:
+        return parse_while_statement(p);
     // Identifikator moze predstavovat premennu alebo zaciatok volania funkcie.
     case TOKEN_IDENTIFIER:
         return parse_identifier_statement(p);
