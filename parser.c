@@ -294,6 +294,29 @@ fail:
 }
 
 /*
+ * Spracuje prikaz return.
+ * Navratova hodnota moze byt pritomna, ale nemusi.
+ */
+static AstNode *parse_return_statement(Parser *p)
+{
+    AstNode *node = make_node(p, AST_RETURN);
+    if (!node)
+        return NULL;
+    parser_advance(p);
+    if (p->current.type != TOKEN_NEWLINE && p->current.type != TOKEN_SEMICOLON &&
+        p->current.type != TOKEN_DEDENT && p->current.type != TOKEN_EOF)
+    {
+        node->as.return_stmt.value = parse_value(p);
+        if (!node->as.return_stmt.value || !end_of_statement(p))
+        {
+            ast_free(node);
+            return NULL;
+        }
+    }
+    return node;
+}
+
+/*
  * Spracuje podmienku if s vetvami then a else.
  * V zakladnej verzii IFJ26 je vetva else povinna.
  */
@@ -417,6 +440,8 @@ static AstNode *parse_statement(Parser *p)
     case TOKEN_KW_VAL:
     case TOKEN_KW_VAR:
         return parse_declaration(p);
+    case TOKEN_KW_RETURN:
+        return parse_return_statement(p);
     case TOKEN_KW_IF:
         return parse_if_statement(p);
     case TOKEN_KW_WHILE:
