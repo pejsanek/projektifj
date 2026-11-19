@@ -119,13 +119,42 @@ static SemanticResult register_functions(SemanticContext *cntxt, AstNode *root)
     {
       return ERR_SEM_REDEF;
     }
+    size_t param_count = 0;
+    for (AstNode *p = fn->as.function.params; p != NULL; p = p->next)
+    {
+      param_count++;
+    }
+
+    AstType *param_types = NULL;
+    if (param_count > 0)
+    {
+      param_types = malloc(param_count * sizeof(AstType));
+      if (!param_types)
+      {
+        return ERR_INTERNAL;
+      }
+
+      size_t idx = 0;
+      for (AstNode *p = fn->as.function.params; p != NULL; p = p->next)
+      {
+        param_types[idx++] = p->as.parameter.type;
+      }
+    }
+
     SymTableItem item = {
         .key = fn->as.function.name,
         .data_type = (int)fn->as.function.return_type,
-        .is_function = true};
+        .is_function = true,
+        .is_mutable = false,
+        .is_main = fn->as.function.is_main,
+        .has_explicit_type = fn->as.function.has_return_type,
+        .param_count = param_count,
+        .param_types = param_types,
+    };
 
     if (!symtable_insert(&cntxt->global_table, item))
     {
+      free(param_types);
       return ERR_INTERNAL;
     }
 
@@ -153,6 +182,8 @@ static SemanticResult register_functions(SemanticContext *cntxt, AstNode *root)
   cntxt->has_main = true;
   return SEM_OK;
 }
+
+
 
 static SemanticResult analyze_stmt(SemanticContext *cntxt, AstNode *stmt)
 {
@@ -195,7 +226,7 @@ static SemanticResult analyze_stmt(SemanticContext *cntxt, AstNode *stmt)
       {
         return ERR_INTERNAL;
       }
-      
+
       const char *name = curr->as.var_decl.name;
       if (!name)
       {
@@ -267,7 +298,7 @@ static SemanticResult analyze_stmt(SemanticContext *cntxt, AstNode *stmt)
 
       if (!sym->is_mutable)
       {
-        return ERR_SEM_TYPE;
+        return ERR_SEM_MUT;
       }
 
       AstType rhs_type = AST_TYPE_UNKNOWN;
