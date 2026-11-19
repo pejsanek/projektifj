@@ -294,6 +294,66 @@ fail:
 }
 
 /*
+ * Rozlisi priradenie a samostatny prikaz zacinajuci identifikatorom.
+ * Podla nasledujuceho tokenu vytvori prislusny AST uzol.
+ */
+static AstNode *parse_identifier_statement(Parser *p)
+{
+    unsigned int line = p->current.line, column = p->current.column;
+    char *name = copy_name(p);
+    if (!name)
+        return NULL;
+    parser_advance(p);
+    // Rovnako zapisany identifikator s = znamena priradenie.
+    if (p->current.type == TOKEN_ASSIGN)
+    {
+        AstNode *node = ast_new(AST_ASSIGN, line, column);
+        if (!node)
+        {
+            free(name);
+            set_error(p, PARSER_INTERNAL_ERROR);
+            return NULL;
+        }
+        node->as.assign.name = name;
+        parser_advance(p);
+        node->as.assign.value = parse_value(p);
+        if (!node->as.assign.value || !end_of_statement(p))
+        {
+            ast_free(node);
+            return NULL;
+        }
+        return node;
+    }
+    AstNode *expr = NULL;
+    {
+        expr = ast_new(AST_IDENTIFIER, line, column);
+        if (!expr)
+        {
+            free(name);
+            set_error(p, PARSER_INTERNAL_ERROR);
+            return NULL;
+        }
+        expr->as.identifier.name = name;
+    }
+    if (!expr)
+        return NULL;
+    AstNode *stmt = ast_new(AST_EXPR_STMT, line, column);
+    if (!stmt)
+    {
+        ast_free(expr);
+        set_error(p, PARSER_INTERNAL_ERROR);
+        return NULL;
+    }
+    stmt->as.expr_stmt.expression = expr;
+    if (!end_of_statement(p))
+    {
+        ast_free(stmt);
+        return NULL;
+    }
+    return stmt;
+}
+
+/*
  * Vyberie spracovanie prikazu podla aktualneho tokenu.
  * Napriklad val/var znamena deklaraciu a while znamena cyklus.
  */
@@ -305,6 +365,9 @@ static AstNode *parse_statement(Parser *p)
     case TOKEN_KW_VAL:
     case TOKEN_KW_VAR:
         return parse_declaration(p);
+    // Identifikator moze predstavovat premennu alebo zaciatok volania funkcie.
+    case TOKEN_IDENTIFIER:
+        return parse_identifier_statement(p);
     default:
     {
         AstNode *expr = parse_value(p);
