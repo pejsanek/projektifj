@@ -2,13 +2,20 @@
 #define SYMTABLE_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include "ast.h"
 
 // polozka v uzle tabulky symbolov
 typedef struct
 {
-  char *key;        // identifikator
-  int data_type;    // datovy typ
-  bool is_function; // funkcia alebo premenna
+  char *key;                // identifikator
+  AstType data_type;        // datovy typ
+  bool is_function;         // funkcia(true) alebo premenna(false)
+  bool is_mutable;          // true = var, false = val
+  bool is_main;             // true = funkcia @main
+  bool has_explicit_type;   // ci bol explicitne v kode
+  size_t param_count;       // pocet parametrov funkcie
+  AstType *param_types;     // pole typov parametrov funkcie
 } SymTableItem;
 
 // uzol stromu
