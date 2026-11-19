@@ -99,3 +99,66 @@ void semantic_free(SemanticContext *cntxt)
   symtable_free(cntxt->global_table);
   cntxt->global_table = NULL;
 }
+
+static SemanticResult register_functions(SemanticContext *cntxt, AstNode *root)
+{
+  if (!cntxt || !root || root->kind != AST_PROGRAM)
+  {
+    return ERR_INTERNAL;
+  }
+  unsigned int main_count = 0;
+
+  for (AstNode *fn = root->as.program.functions; fn; fn = fn->next)
+  {
+    if (fn->kind != AST_FUNCTION || !fn->as.function.name)
+    {
+      return ERR_INTERNAL;
+    }
+
+    if (symtable_search(cntxt->global_table, fn->as.function.name))
+    {
+      return ERR_SEM_REDEF;
+    }
+    SymTableItem item = {
+        .key = fn->as.function.name,
+        .data_type = (int)fn->as.function.return_type,
+        .is_function = true};
+
+    if (!symtable_insert(&cntxt->global_table, item))
+    {
+      return ERR_INTERNAL;
+    }
+
+    if (fn->as.function.is_main)
+    {
+      main_count++;
+      if (main_count > 1)
+      {
+        return ERR_SEM_REDEF;
+      }
+      if (fn->as.function.params != NULL)
+      {
+        return ERR_SEM_PARAMS;
+      }
+      if (!fn->as.function.has_return_type || fn->as.function.return_type != AST_TYPE_UNIT)
+      {
+        return ERR_SEM_TYPE;
+      }
+    }
+  }
+  if (main_count == 0)
+  {
+    return ERR_SEM_UNDEF;
+  }
+  cntxt->has_main = true;
+  return SEM_OK;
+}
+
+SemanticResult semantic_analyze(SemanticContext *cntxt, AstNode *root)
+{
+  if (!cntxt || !root)
+  {
+    return ERR_INTERNAL;
+  }
+  return register_functions(cntxt, root);
+}
