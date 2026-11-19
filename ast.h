@@ -91,3 +91,46 @@ struct AstNode {
 
         struct {
             AstNode *condition;
+            AstNode *body;       /* blok prikazov */
+        } while_stmt;
+
+        struct {
+            AstNode *value;      /* NULL pri return bez hodnoty */
+        } return_stmt;
+
+        struct {
+            AstNode *expression; /* vyraz alebo volanie funkcie */
+        } expr_stmt;
+
+        struct {
+            char *name;
+            AstNode *args;       /* argumenty, zatial len termy */
+        } call;
+
+        struct {
+            char *name;
+        } identifier;
+
+        struct {
+            TokenType token_type; /* typ literalu */
+            char *text;           /* text literalu ulozeny v AST */
+        } literal;
+
+        struct {
+            TokenType op;        /* napr. minus */
+            AstNode *operand;
+        } unary;
+
+        struct {
+            TokenType op;        /* napr. plus alebo mensie ako */
+            AstNode *left;
+            AstNode *right;
+        } binary;
+    } as;
+};
+
+AstNode *ast_new(AstKind kind, unsigned int line, unsigned int column);
+char *ast_copy_string(const char *source);
+void ast_free(AstNode *node);
+
+#endif 
