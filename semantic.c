@@ -183,7 +183,206 @@ static SemanticResult register_functions(SemanticContext *cntxt, AstNode *root)
   return SEM_OK;
 }
 
+// true ak ide o relacny alebo porovnavaci operator
+static bool is_comparison_op(TokenType op)
+{
+  return op == TOKEN_EQUAL ||
+         op == TOKEN_NOT_EQUAL ||
+         op == TOKEN_LESS ||
+         op == TOKEN_LESS_EQUAL ||
+         op == TOKEN_GREATER ||
+         op == TOKEN_GREATER_EQUAL;
+}
 
+static SemanticResult analyze_expr(SemanticContext *cntxt, AstNode *expr, AstType *out_type)
+{
+  if (!cntxt || !expr || !out_type)
+  {
+    return ERR_INTERNAL;
+  }
+
+  // prednastavyme ako neznamy typ
+  *out_type = AST_TYPE_UNKNOWN;
+  expr->inferred_type = AST_TYPE_UNKNOWN;
+
+  switch (expr->kind)
+  {
+  case AST_LITERAL:
+  {
+    // urci typ podla tokenu
+    switch (expr->as.literal.token_type)
+    {
+    case TOKEN_INT_LITERAL:
+      *out_type = AST_TYPE_INT;
+      break;
+    case TOKEN_DOUBLE_LITERAL:
+      *out_type = AST_TYPE_DOUBLE;
+      break;
+    case TOKEN_STRING_LITERAL:
+    case TOKEN_MULTILINE_STRING_LITERAL:
+      *out_type = AST_TYPE_STRING;
+      break;
+    default:
+      return ERR_SEM_TYPE;
+    }
+    expr->inferred_type = *out_type;
+    return SEM_OK;
+  }
+
+  case AST_IDENTIFIER:
+  {
+    const char *name = expr->as.identifier.name;
+    if (!name)
+    {
+      return ERR_INTERNAL;
+    }
+
+    // hlada premennu alebo param
+    SymTableItem *sym = scope_lookup(cntxt, name);
+    if (sym == NULL || sym->is_function)
+    {
+      return ERR_SEM_UNDEF;
+    }
+
+    *out_type = (AstType)sym->data_type;
+    expr->inferred_type = *out_type;
+    return SEM_OK;
+  }
+
+  case AST_UNARY:
+  {
+    // unarny minus nad cislami
+    if (expr->as.unary.op != TOKEN_MINUS)
+    {
+      return ERR_SEM_TYPE;
+    }
+
+    AstType operand_type = AST_TYPE_UNKNOWN;
+    SemanticResult res = analyze_expr(cntxt, expr->as.unary.operand, &operand_type);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+
+    if (operand_type != AST_TYPE_INT && operand_type != AST_TYPE_DOUBLE)
+    {
+      return ERR_SEM_TYPE;
+    }
+
+    *out_type = operand_type;
+    expr->inferred_type = *out_type;
+    return SEM_OK;
+  }
+
+  case AST_BINARY:
+  {
+    AstType left_type = AST_TYPE_UNKNOWN;
+    AstType right_type = AST_TYPE_UNKNOWN;
+
+    SemanticResult res = analyze_expr(cntxt, expr->as.binary.left, &left_type);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+
+    res = analyze_expr(cntxt, expr->as.binary.right, &right_type);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+
+    TokenType op = expr->as.binary.op;
+
+    // porovnavacie operatory, vratia bool, operandy musia byt rovnakeho typu
+    if (is_comparison_op(op))
+    {
+      if (left_type != right_type || left_type == AST_TYPE_UNIT || left_type == AST_TYPE_UNKNOWN)
+      {
+        return ERR_SEM_TYPE;
+      }
+      *out_type = AST_TYPE_BOOLEAN;
+      expr->inferred_type = *out_type;
+      return SEM_OK;
+    }
+
+    // aritmeticke operatory (pri ret len +)
+    if (op == TOKEN_PLUS || op == TOKEN_MINUS || op == TOKEN_MULTIPLY || op == TOKEN_DIVIDE)
+    {
+      if (left_type != right_type)
+      {
+        return ERR_SEM_TYPE;
+      }
+      if (left_type == AST_TYPE_STRING && op != TOKEN_PLUS)
+      {
+        return ERR_SEM_TYPE;
+      }
+      if (left_type != AST_TYPE_INT && left_type != AST_TYPE_DOUBLE && left_type != AST_TYPE_STRING)
+      {
+        return ERR_SEM_TYPE;
+      }
+
+      *out_type = left_type;
+      expr->inferred_type = *out_type;
+      return SEM_OK;
+    }
+
+    return ERR_SEM_TYPE;
+  }
+
+  case AST_CALL:
+  {
+    const char *fn_name = expr->as.call.name;
+    if (!fn_name)
+    {
+      return ERR_INTERNAL;
+    }
+
+    // fn su registrovane v globalnej tabulke symbolov
+    SymTableItem *fn_sym = symtable_search(cntxt->global_table, fn_name);
+    if (fn_sym == NULL || !fn_sym->is_function)
+    {
+      return ERR_SEM_UNDEF;
+    }
+
+    // overenie poctu argumentov
+    size_t arg_count = 0;
+    for (AstNode *arg = expr->as.call.args; arg != NULL; arg = arg->next)
+    {
+      arg_count++;
+    }
+
+    if (arg_count != fn_sym->param_count)
+    {
+      return ERR_SEM_PARAMS;
+    }
+
+    // kontrola typu kazdeho argumentu
+    size_t idx = 0;
+    for (AstNode *arg = expr->as.call.args; arg != NULL; arg = arg->next)
+    {
+      AstType arg_type = AST_TYPE_UNKNOWN;
+      SemanticResult res = analyze_expr(cntxt, arg, &arg_type);
+      if (res != SEM_OK)
+      {
+        return res;
+      }
+
+      if (arg_type != fn_sym->param_types[idx])
+      {
+        return ERR_SEM_PARAMS;
+      }
+      idx++;
+    }
+
+    *out_type = (AstType)fn_sym->data_type;
+    expr->inferred_type = *out_type;
+    return SEM_OK;
+  }
+
+  default:
+    return ERR_SEM_OTHER;
+  }
+}
 
 static SemanticResult analyze_stmt(SemanticContext *cntxt, AstNode *stmt)
 {
