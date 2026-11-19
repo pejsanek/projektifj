@@ -258,6 +258,42 @@ static bool end_of_statement(Parser *p)
 static AstNode *parse_block(Parser *p);
 
 /*
+ * Spracuje deklaraciu premennej cez val alebo var.
+ * Ulozi nazov, pripadny typ a inicializacnu hodnotu do AST.
+ */
+static AstNode *parse_declaration(Parser *p)
+{
+    bool mutable = p->current.type == TOKEN_KW_VAR;
+    AstNode *node = make_node(p, AST_VAR_DECL);
+    if (!node)
+        return NULL;
+    node->as.var_decl.is_mutable = mutable;
+    parser_advance(p);
+    node->as.var_decl.name = copy_name(p);
+    if (!node->as.var_decl.name || !parser_expect(p, TOKEN_IDENTIFIER))
+        goto fail;
+    // Dvojbodka oznamuje explicitne zapisany datovy typ.
+    if (p->current.type == TOKEN_COLON)
+    {
+        parser_advance(p);
+        node->as.var_decl.has_type = true;
+        if (!parse_type(p, &node->as.var_decl.declared_type))
+            goto fail;
+    }
+    // Za deklaraciou alebo hlavickou funkcie ocakavame znak rovna sa.
+    if (!parser_expect(p, TOKEN_ASSIGN))
+        goto fail;
+    node->as.var_decl.initializer = parse_value(p);
+    if (!node->as.var_decl.initializer || !end_of_statement(p))
+        goto fail;
+    return node;
+// Pri chybe uvolnime rozpracovany AST, aby nevznikol unik pamate.
+fail:
+    ast_free(node);
+    return NULL;
+}
+
+/*
  * Vyberie spracovanie prikazu podla aktualneho tokenu.
  * Napriklad val/var znamena deklaraciu a while znamena cyklus.
  */
@@ -266,6 +302,9 @@ static AstNode *parse_statement(Parser *p)
     // Podla druhu tokenu rozhodneme, aku syntakticku konstrukciu mame.
     switch (p->current.type)
     {
+    case TOKEN_KW_VAL:
+    case TOKEN_KW_VAR:
+        return parse_declaration(p);
     default:
     {
         AstNode *expr = parse_value(p);
