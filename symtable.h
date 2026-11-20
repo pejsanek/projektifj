@@ -14,6 +14,7 @@ typedef struct
   bool is_mutable;          // true = var, false = val
   bool is_main;             // true = funkcia @main
   bool has_explicit_type;   // ci bol explicitne v kode
+  bool is_builtin;          // true - vstavana fn
   size_t param_count;       // pocet parametrov funkcie
   AstType *param_types;     // pole typov parametrov funkcie
 } SymTableItem;
