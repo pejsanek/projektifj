@@ -222,13 +222,87 @@ static AstNode *parse_term(Parser *p)
     return node;
 }
 
-// Jednoduche hodnoty bez volani funkcii
+/* Zakladne volanie funkcie: argumenty mozu byt iba termy. */
+
+/*
+ * Spracuje volanie funkcie po precitani jej nazvu.
+ * Argumenty v zakladnom IFJ26 tvoria iba jednoduche termy.
+ */
+static AstNode *parse_call_after_name(Parser *p, char *name,
+                                      unsigned int line, unsigned int column)
+{
+    AstNode *call = ast_new(AST_CALL, line, column);
+    if (!call)
+    {
+        free(name);
+        set_error(p, PARSER_INTERNAL_ERROR);
+        return NULL;
+    }
+    call->as.call.name = name;
+    if (!parser_expect(p, TOKEN_LPAREN))
+        goto fail;
+    AstNode *last = NULL;
+    // Ak zoznam nie je prazdny, postupne citame jeho polozky.
+    if (p->current.type != TOKEN_RPAREN)
+    {
+        while (p->error_code == PARSER_OK)
+        {
+            AstNode *arg = parse_term(p);
+            if (!arg)
+                goto fail;
+            append(&call->as.call.args, &last, arg);
+            // Ak nie je ciarka, zoznam argumentov alebo parametrov sa skoncil.
+            if (p->current.type != TOKEN_COMMA)
+                break;
+            parser_advance(p);
+            if (p->current.type == TOKEN_RPAREN)
+            {
+                /* Koncova ciarka je platna iba pri oddelenom konci riadka.
+                 * Toto musi rozlisit lexer alebo rozsirenie rozhrania tokenov. */
+                set_error(p, PARSER_SYNTAX_ERROR);
+                goto fail;
+            }
+        }
+    }
+    if (!parser_expect(p, TOKEN_RPAREN))
+        goto fail;
+    return call;
+// Pri chybe uvolnime rozpracovany AST, aby nevznikol unik pamate.
+fail:
+    ast_free(call);
+    return NULL;
+}
+
+/* Prechodne podporuje iba termy a cele volania funkcii.
+ * Aritmetiku a porovnavanie zatial odmietne, aby sa nespravali nespravne. */
 
 /*
  * Spracuje hodnotu napravo od priradenia alebo pri return.
  * V tejto verzii rozlisuje term a samostatne volanie funkcie.
  */
-static AstNode *parse_value(Parser *p) { return parse_term(p); }
+static AstNode *parse_value(Parser *p)
+{
+    if (p->current.type != TOKEN_IDENTIFIER)
+        return parse_term(p);
+    unsigned int line = p->current.line, column = p->current.column;
+    char *name = copy_name(p);
+    if (!name)
+        return NULL;
+    parser_advance(p);
+    // Lava zatvorka po nazve obvykle zacina zoznam argumentov.
+    if (p->current.type == TOKEN_LPAREN)
+        return parse_call_after_name(p, name, line, column);
+    AstNode *node = ast_new(AST_IDENTIFIER, line, column);
+    if (!node)
+    {
+        free(name);
+        set_error(p, PARSER_INTERNAL_ERROR);
+        return NULL;
+    }
+    node->as.identifier.name = name;
+    return node;
+}
+
 /* Prikaz musi skoncit pred koncom riadka, bodkociarkou alebo koncom bloku. */
 
 /*
@@ -400,6 +474,10 @@ static AstNode *parse_identifier_statement(Parser *p)
         return node;
     }
     AstNode *expr = NULL;
+    // Lava zatvorka po nazve obvykle zacina zoznam argumentov.
+    if (p->current.type == TOKEN_LPAREN)
+        expr = parse_call_after_name(p, name, line, column);
+    else
     {
         expr = ast_new(AST_IDENTIFIER, line, column);
         if (!expr)
