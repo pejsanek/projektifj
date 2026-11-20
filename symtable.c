@@ -118,11 +118,9 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
   if (cmp < 0)
   {
     // vkladanie do lava
-    bool sub_success = true;
-    struct bst_node *res = bst_insert(node->left, item, &sub_success);
-    if (!sub_success)
+    struct bst_node *res = bst_insert(node->left, item, success);
+    if (!*success)
     {
-      *success = false;
       return node; // povodny uzol nezmeneny
     }
     node->left = res;
@@ -131,11 +129,9 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
   else if (cmp > 0)
   {
     // vkladanie do prava
-    bool sub_success = true;
-    struct bst_node *res = bst_insert(node->right, item, &sub_success);
-    if (!sub_success)
+    struct bst_node *res = bst_insert(node->right, item, success);
+    if (!*success)
     {
-      *success = false;
       return node; // povodny uzol nezmeneny
     }
     node->right = res;
