@@ -378,7 +378,6 @@ static SemanticResult analyze_expr(SemanticContext *cntxt, AstNode *expr, AstTyp
     expr->inferred_type = *out_type;
     return SEM_OK;
   }
-
   default:
     return ERR_SEM_OTHER;
   }
@@ -541,7 +540,83 @@ static SemanticResult analyze_stmt(SemanticContext *cntxt, AstNode *stmt)
       }
       break;
     }
+    case AST_IF:
+    {
+      AstType cond_type = AST_TYPE_UNKNOWN;
+      res = analyze_expr(cntxt, curr->as.if_stmt.condition, &cond_type);
+      if (res != SEM_OK)
+      {
+        return res;
+      }
 
+      // Podmienka v if musi mat typ boolean.
+      if (cond_type != AST_TYPE_BOOLEAN)
+      {
+        return ERR_SEM_TYPE;
+      }
+
+      if (curr->as.if_stmt.then_block != NULL)
+      {
+        res = analyze_stmt(cntxt, curr->as.if_stmt.then_block);
+        if (res != SEM_OK)
+        {
+          return res;
+        }
+      }
+
+      if (curr->as.if_stmt.else_block != NULL)
+      {
+        res = analyze_stmt(cntxt, curr->as.if_stmt.else_block);
+        if (res != SEM_OK)
+        {
+          return res;
+        }
+      }
+
+      break;
+    }
+
+    case AST_WHILE:
+    {
+      AstType cond_type = AST_TYPE_UNKNOWN;
+      res = analyze_expr(cntxt, curr->as.while_stmt.condition, &cond_type);
+      if (res != SEM_OK)
+      {
+        return res;
+      }
+
+      // Podmienka vo while musi mat typ boolean.
+      if (cond_type != AST_TYPE_BOOLEAN)
+      {
+        return ERR_SEM_TYPE;
+      }
+
+      if (curr->as.while_stmt.body != NULL)
+      {
+        res = analyze_stmt(cntxt, curr->as.while_stmt.body);
+        if (res != SEM_OK)
+        {
+          return res;
+        }
+      }
+
+      break;
+    }
+
+    case AST_EXPR_STMT:
+    {
+      if (curr->as.expr_stmt.expression != NULL)
+      {
+        AstType expr_type = AST_TYPE_UNKNOWN;
+        res = analyze_expr(cntxt, curr->as.expr_stmt.expression, &expr_type);
+        if (res != SEM_OK)
+        {
+          return res;
+        }
+      }
+
+      break;
+    }
     default:
       break;
     }
