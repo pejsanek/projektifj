@@ -8,15 +8,17 @@
 // polozka v uzle tabulky symbolov
 typedef struct
 {
-  char *key;                // identifikator
-  AstType data_type;        // datovy typ
-  bool is_function;         // funkcia(true) alebo premenna(false)
-  bool is_mutable;          // true = var, false = val
-  bool is_main;             // true = funkcia @main
-  bool has_explicit_type;   // ci bol explicitne v kode
-  bool is_builtin;          // true - vstavana fn
-  size_t param_count;       // pocet parametrov funkcie
-  AstType *param_types;     // pole typov parametrov funkcie
+  char *key;              // identifikator
+  AstType data_type;      // datovy typ
+  bool is_function;       // funkcia(true) alebo premenna(false)
+  bool is_mutable;        // true = var, false = val
+  bool is_main;           // true = funkcia @main
+  bool has_explicit_type; // ci bol explicitne v kode
+  bool is_builtin;        // true - vstavana fn
+  size_t param_count;     // pocet parametrov funkcie
+  AstType *param_types;   // pole typov parametrov funkcie
+  AstNode *decl;          // AST uzol funkcie (odvodenie typu)
+  int state;              // 0 = neanalyzovana, 1 = rozpracovana, 2 = hotova
 } SymTableItem;
 
 // uzol stromu
