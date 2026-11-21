@@ -2,6 +2,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+// informacie o bloku
+typedef struct
+{
+  AstType result;      // typ vysledku (posledny prikaz bloku)
+  bool always_returns; // vsetky cesty konci prikazom return
+} BlockInfo;
+
+static SemanticResult analyze_expr(SemanticContext *cntxt, AstNode *expr, AstType *out_type);
+static SemanticResult analyze_stmt_list(SemanticContext *cntxt, AstNode *stmts, BlockInfo *info);
+static SemanticResult analyze_single(SemanticContext *cntxt, AstNode *curr, BlockInfo *info);
+static SemanticResult analyze_function(SemanticContext *cntxt, AstNode *fn);
+
 static SemanticResult scope_push(SemanticContext *cntxt)
 {
   if (!cntxt)
@@ -64,6 +76,90 @@ static SymTableItem *scope_lookup(SemanticContext *cntxt, const char *key)
   return symtable_search(cntxt->global_table, key);
 }
 
+// pomocne typove fn
+//  true ak je typ Int alebo Double
+static bool is_numeric(AstType t)
+{
+  return t == AST_TYPE_INT || t == AST_TYPE_DOUBLE;
+}
+
+// typ kt mozeme ulozit/predat/vratit
+static bool is_value_type(AstType t)
+{
+  return is_numeric(t) || t == AST_TYPE_STRING || t == AST_TYPE_UNIT;
+}
+
+// ci je hodnota typu src priradna do typu target
+static bool assignable(AstType target, AstType src)
+{
+  return target == src || (target == AST_TYPE_DOUBLE && src == AST_TYPE_INT);
+}
+
+// vstavane fn
+
+typedef struct
+{
+  const char *name;
+  AstType ret;
+  size_t argc;
+  AstType params[3];
+} BuiltinDef;
+
+// AST_TYPE_UNKNOWN v parametroch znamena zastupny typ Any
+#define ANY AST_TYPE_UNKNOWN
+static const BuiltinDef BUILTINS[] = {
+    {"print", AST_TYPE_UNIT, 1, {ANY, AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN}},
+    {"readLine", AST_TYPE_STRING, 0, {AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN}},
+    {"readInt", AST_TYPE_INT, 0, {AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN}},
+    {"readDouble", AST_TYPE_DOUBLE, 0, {AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN}},
+    {"toStr", AST_TYPE_STRING, 1, {ANY, AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN}},
+    {"toInt", AST_TYPE_INT, 1, {AST_TYPE_DOUBLE, AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN}},
+    {"strLength", AST_TYPE_INT, 1, {AST_TYPE_STRING, AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN}},
+    {"subStr", AST_TYPE_STRING, 3, {AST_TYPE_STRING, AST_TYPE_INT, AST_TYPE_INT}},
+    {"ord", AST_TYPE_INT, 2, {AST_TYPE_STRING, AST_TYPE_INT, AST_TYPE_UNKNOWN}},
+    {"chr", AST_TYPE_STRING, 1, {AST_TYPE_INT, AST_TYPE_UNKNOWN, AST_TYPE_UNKNOWN}},
+};
+#undef ANY
+
+// registracia vstavanych funkcii do globalnej tabulky
+static SemanticResult register_builtins(SemanticContext *cntxt)
+{
+  size_t n = sizeof(BUILTINS) / sizeof(BUILTINS[0]);
+  for (size_t i = 0; i < n; i++)
+  {
+    const BuiltinDef *b = &BUILTINS[i];
+    AstType *pt = NULL;
+    if (b->argc > 0)
+    {
+      pt = malloc(b->argc * sizeof(AstType)); // uvolni ho symtable_free
+      if (!pt)
+      {
+        return ERR_INTERNAL;
+      }
+      memcpy(pt, b->params, b->argc * sizeof(AstType));
+    }
+
+    SymTableItem item = {
+        .key = (char *)b->name,
+        .data_type = b->ret,
+        .is_function = true,
+        .is_builtin = true,
+        .has_explicit_type = true,
+        .param_count = b->argc,
+        .param_types = pt,
+        .decl = NULL,
+        .state = 2, // vstavana netreba analyzovat
+    };
+
+    if (!symtable_insert(&cntxt->global_table, item))
+    {
+      free(pt);
+      return ERR_INTERNAL;
+    }
+  }
+  return SEM_OK;
+}
+
 SemanticResult semantic_init(SemanticContext *cntxt)
 {
   if (!cntxt)
@@ -79,7 +175,7 @@ SemanticResult semantic_init(SemanticContext *cntxt)
   cntxt->has_main = false;
   cntxt->current_func_ret = AST_TYPE_UNKNOWN;
 
-  return SEM_OK;
+  return register_builtins(cntxt);
 }
 
 void semantic_free(SemanticContext *cntxt)
@@ -143,14 +239,17 @@ static SemanticResult register_functions(SemanticContext *cntxt, AstNode *root)
 
     SymTableItem item = {
         .key = fn->as.function.name,
-        .data_type = (int)fn->as.function.return_type,
+        .data_type = fn->as.function.has_return_type
+                         ? fn->as.function.return_type
+                         : AST_TYPE_UNKNOWN,
         .is_function = true,
         .is_mutable = false,
         .is_main = fn->as.function.is_main,
         .has_explicit_type = fn->as.function.has_return_type,
         .param_count = param_count,
         .param_types = param_types,
-    };
+        .decl = fn,
+        .state = 0};
 
     if (!symtable_insert(&cntxt->global_table, item))
     {
@@ -221,6 +320,11 @@ static SemanticResult analyze_expr(SemanticContext *cntxt, AstNode *expr, AstTyp
     case TOKEN_STRING_LITERAL:
     case TOKEN_MULTILINE_STRING_LITERAL:
       *out_type = AST_TYPE_STRING;
+      break;
+    case TOKEN_LPAREN:
+    case TOKEN_RPAREN:
+    case TOKEN_KW_UNIT:
+      *out_type = AST_TYPE_UNIT;
       break;
     default:
       return ERR_SEM_TYPE;
@@ -293,10 +397,13 @@ static SemanticResult analyze_expr(SemanticContext *cntxt, AstNode *expr, AstTyp
 
     TokenType op = expr->as.binary.op;
 
-    // porovnavacie operatory, vratia bool, operandy musia byt rovnakeho typu
+    bool both_num = is_numeric(left_type) && is_numeric(right_type);
+    bool both_str = left_type == AST_TYPE_STRING && right_type == AST_TYPE_STRING;
+
+    // porovnavacie operatory vracaju Boolean; Boolean/Unit operandy nie
     if (is_comparison_op(op))
     {
-      if (left_type != right_type || left_type == AST_TYPE_UNIT || left_type == AST_TYPE_UNKNOWN)
+      if (!both_num && !both_str)
       {
         return ERR_SEM_TYPE;
       }
@@ -305,23 +412,23 @@ static SemanticResult analyze_expr(SemanticContext *cntxt, AstNode *expr, AstTyp
       return SEM_OK;
     }
 
-    // aritmeticke operatory (pri ret len +)
+    // aritmeticke operatory (String len +)
     if (op == TOKEN_PLUS || op == TOKEN_MINUS || op == TOKEN_MULTIPLY || op == TOKEN_DIVIDE)
     {
-      if (left_type != right_type)
+      if (both_num)
+      {
+        *out_type = (left_type == AST_TYPE_DOUBLE || right_type == AST_TYPE_DOUBLE)
+                        ? AST_TYPE_DOUBLE
+                        : AST_TYPE_INT;
+      }
+      else if (both_str && op == TOKEN_PLUS)
+      {
+        *out_type = AST_TYPE_STRING; // konkatenacia
+      }
+      else
       {
         return ERR_SEM_TYPE;
       }
-      if (left_type == AST_TYPE_STRING && op != TOKEN_PLUS)
-      {
-        return ERR_SEM_TYPE;
-      }
-      if (left_type != AST_TYPE_INT && left_type != AST_TYPE_DOUBLE && left_type != AST_TYPE_STRING)
-      {
-        return ERR_SEM_TYPE;
-      }
-
-      *out_type = left_type;
       expr->inferred_type = *out_type;
       return SEM_OK;
     }
@@ -367,11 +474,36 @@ static SemanticResult analyze_expr(SemanticContext *cntxt, AstNode *expr, AstTyp
         return res;
       }
 
-      if (arg_type != fn_sym->param_types[idx])
+      AstType expected = fn_sym->param_types[idx];
+      bool ok = (fn_sym->is_builtin && expected == AST_TYPE_UNKNOWN)
+                    ? is_value_type(arg_type)
+                    : assignable(expected, arg_type);
+      if (!ok)
       {
         return ERR_SEM_PARAMS;
       }
       idx++;
+    }
+    // navratovy typ bez expl typu odvodime z funkcie
+    if (!fn_sym->is_builtin && !fn_sym->has_explicit_type)
+    {
+      if (fn_sym->state == 1)
+      {
+        return ERR_SEM_TYPE; // rekurzia bez explicitneho typu
+      }
+      if (fn_sym->state == 0)
+      {
+        SemanticResult res = analyze_function(cntxt, fn_sym->decl);
+        if (res != SEM_OK)
+        {
+          return res;
+        }
+      }
+    }
+
+    if (fn_sym->data_type == AST_TYPE_UNKNOWN)
+    {
+      return ERR_SEM_TYPE;
     }
 
     *out_type = (AstType)fn_sym->data_type;
@@ -383,289 +515,361 @@ static SemanticResult analyze_expr(SemanticContext *cntxt, AstNode *expr, AstTyp
   }
 }
 
-static SemanticResult analyze_stmt(SemanticContext *cntxt, AstNode *stmt)
+// telo vetvy if/while: blok alebo jeden prikaz (vlastny scope)
+static SemanticResult analyze_branch(SemanticContext *cntxt, AstNode *node, BlockInfo *info)
 {
-  if (!cntxt)
+  info->result = AST_TYPE_UNIT;
+  info->always_returns = false;
+
+  if (node == NULL)
+  {
+    return SEM_OK;
+  }
+  if (node->kind == AST_BLOCK)
+  {
+    return analyze_single(cntxt, node, info); // blok si vytvori scope sam
+  }
+
+  SemanticResult res = scope_push(cntxt);
+  if (res != SEM_OK)
+  {
+    return res;
+  }
+  res = analyze_single(cntxt, node, info);
+  scope_pop(cntxt);
+  return res;
+}
+
+// analyza jedneho prikazu; vysledok do info
+static SemanticResult analyze_single(SemanticContext *cntxt, AstNode *curr, BlockInfo *info)
+{
+  if (!cntxt || !curr || !info)
   {
     return ERR_INTERNAL;
   }
 
-  for (AstNode *curr = stmt; curr != NULL; curr = curr->next)
+  SemanticResult res = SEM_OK;
+  info->result = AST_TYPE_UNIT;
+  info->always_returns = false;
+
+  switch (curr->kind)
   {
-    SemanticResult res = SEM_OK;
+  case AST_BLOCK:
+  {
+    res = scope_push(cntxt);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
 
-    switch (curr->kind)
+    if (curr->as.block.statements != NULL)
     {
-    case AST_BLOCK:
+      res = analyze_stmt_list(cntxt, curr->as.block.statements, info);
+    }
+
+    scope_pop(cntxt);
+    return res;
+  }
+
+  case AST_VAR_DECL:
+  {
+    if (!cntxt->current_scope)
     {
-      res = scope_push(cntxt);
+      return ERR_INTERNAL;
+    }
+
+    const char *name = curr->as.var_decl.name;
+    if (!name || curr->as.var_decl.initializer == NULL)
+    {
+      return ERR_INTERNAL;
+    }
+
+    // premenna/konstanta nesmie byt redefinovana v rovnakom scope
+    if (symtable_search(cntxt->current_scope->table, name) != NULL)
+    {
+      return ERR_SEM_REDEF;
+    }
+
+    // inicializator sa analyzuje PRED vlozenim premennej
+    AstType init_type = AST_TYPE_UNKNOWN;
+    res = analyze_expr(cntxt, curr->as.var_decl.initializer, &init_type);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+
+    // Boolean/UNKNOWN sa nedaju ulozit
+    if (!is_value_type(init_type))
+    {
+      return ERR_SEM_TYPE;
+    }
+
+    AstType final_type = init_type;
+    if (curr->as.var_decl.has_type)
+    {
+      final_type = curr->as.var_decl.declared_type;
+      if (!is_value_type(final_type) || !assignable(final_type, init_type))
+      {
+        return ERR_SEM_TYPE;
+      }
+    }
+
+    SymTableItem item = {
+        .key = (char *)name,
+        .data_type = final_type,
+        .is_function = false,
+        .is_mutable = curr->as.var_decl.is_mutable, // true - var, false - val
+        .is_main = false,
+        .has_explicit_type = curr->as.var_decl.has_type,
+        .param_count = 0,
+        .param_types = NULL,
+    };
+
+    if (!symtable_insert(&cntxt->current_scope->table, item))
+    {
+      return ERR_INTERNAL;
+    }
+    curr->inferred_type = final_type;
+    return SEM_OK; // vysledok bloku zakonceneho definiciou je Unit
+  }
+
+  case AST_ASSIGN:
+  {
+    const char *name = curr->as.assign.name;
+    if (!name)
+    {
+      return ERR_INTERNAL;
+    }
+
+    SymTableItem *sym = scope_lookup(cntxt, name);
+    if (sym == NULL || sym->is_function)
+    {
+      return ERR_SEM_UNDEF;
+    }
+
+    if (!sym->is_mutable)
+    {
+      return ERR_SEM_MUT;
+    }
+
+    AstType rhs_type = AST_TYPE_UNKNOWN;
+    res = analyze_expr(cntxt, curr->as.assign.value, &rhs_type);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+
+    // Int->Double povolene, Boolean nie
+    if (!is_value_type(rhs_type) || !assignable(sym->data_type, rhs_type))
+    {
+      return ERR_SEM_TYPE;
+    }
+    curr->inferred_type = sym->data_type;
+    return SEM_OK;
+  }
+
+  case AST_RETURN:
+  {
+    cntxt->has_return_stmt = true;
+
+    // return vyzaduje explicitny navratovy typ funkcie
+    if (!cntxt->has_explicit_ret)
+    {
+      return ERR_SEM_TYPE;
+    }
+
+    if (curr->as.return_stmt.value != NULL)
+    {
+      AstType ret_type = AST_TYPE_UNKNOWN;
+      res = analyze_expr(cntxt, curr->as.return_stmt.value, &ret_type);
       if (res != SEM_OK)
       {
         return res;
       }
 
-      if (curr->as.block.statements != NULL)
-      {
-        res = analyze_stmt(cntxt, curr->as.block.statements);
-        if (res != SEM_OK)
-        {
-          scope_pop(cntxt);
-          return res;
-        }
-      }
-
-      scope_pop(cntxt);
-      break;
-    }
-
-    case AST_VAR_DECL:
-    {
-      if (!cntxt->current_scope)
-      {
-        return ERR_INTERNAL;
-      }
-
-      const char *name = curr->as.var_decl.name;
-      if (!name)
-      {
-        return ERR_INTERNAL;
-      }
-
-      // premenna/konstanta nesmie byt redefinovana v rovnakom scope
-      if (cntxt->current_scope && symtable_search(cntxt->current_scope->table, name) != NULL)
-      {
-        return ERR_SEM_REDEF;
-      }
-
-      AstType init_type = AST_TYPE_UNKNOWN;
-      if (curr->as.var_decl.initializer != NULL)
-      {
-        res = analyze_expr(cntxt, curr->as.var_decl.initializer, &init_type);
-        if (res != SEM_OK)
-        {
-          return res;
-        }
-      }
-
-      // overenie zhody s explicitnym typom (ak je uvedeny)
-      AstType final_type = init_type;
-      if (curr->as.var_decl.has_type)
-      {
-        final_type = curr->as.var_decl.declared_type;
-        if (curr->as.var_decl.initializer != NULL && init_type != final_type)
-        {
-          return ERR_SEM_TYPE;
-        }
-      }
-      else if (final_type == AST_TYPE_UNKNOWN)
+      if (!is_value_type(ret_type))
       {
         return ERR_SEM_TYPE;
       }
-
-      SymTableItem item = {
-          .key = (char *)name,
-          .data_type = (int)final_type,
-          .is_function = false,
-          .is_mutable = curr->as.var_decl.is_mutable, // true - var, false - val
-          .is_main = false,
-          .has_explicit_type = curr->as.var_decl.has_type,
-          .param_count = 0,
-          .param_types = NULL,
-      };
-
-      if (!symtable_insert(&cntxt->current_scope->table, item))
-      {
-        return ERR_INTERNAL;
-      }
-      break;
-    }
-
-    case AST_ASSIGN:
-    {
-      const char *name = curr->as.assign.name;
-      if (!name)
-      {
-        return ERR_INTERNAL;
-      }
-
-      SymTableItem *sym = scope_lookup(cntxt, name);
-      if (sym == NULL || sym->is_function)
-      {
-        return ERR_SEM_UNDEF;
-      }
-
-      if (!sym->is_mutable)
-      {
-        return ERR_SEM_MUT;
-      }
-
-      AstType rhs_type = AST_TYPE_UNKNOWN;
-      res = analyze_expr(cntxt, curr->as.assign.value, &rhs_type);
-      if (res != SEM_OK)
-      {
-        return res;
-      }
-
-      if (rhs_type != (AstType)sym->data_type)
+      // pri explicitnom Unit sa hodnota zahodi, inak musi byt kompatibilna
+      if (cntxt->current_func_ret != AST_TYPE_UNIT &&
+          !assignable(cntxt->current_func_ret, ret_type))
       {
         return ERR_SEM_TYPE;
       }
-      break;
     }
-
-    case AST_RETURN:
+    else if (cntxt->current_func_ret != AST_TYPE_UNIT)
     {
-      cntxt->has_return_stmt = true;
-
-      if (curr->as.return_stmt.value != NULL)
-      {
-        AstType ret_type = AST_TYPE_UNKNOWN;
-        res = analyze_expr(cntxt, curr->as.return_stmt.value, &ret_type);
-        if (res != SEM_OK)
-        {
-          return res;
-        }
-
-        if (cntxt->current_func_ret == AST_TYPE_UNIT || ret_type != cntxt->current_func_ret)
-        {
-          return ERR_SEM_TYPE;
-        }
-      }
-      else
-      {
-        if (cntxt->current_func_ret != AST_TYPE_UNIT)
-        {
-          return ERR_SEM_TYPE;
-        }
-      }
-      break;
+      return ERR_SEM_OTHER; // samostatny return len v Unit funkcii
     }
-    case AST_IF:
+
+    info->always_returns = true;
+    return SEM_OK;
+  }
+
+  case AST_IF:
+  {
+    AstType cond_type = AST_TYPE_UNKNOWN;
+    res = analyze_expr(cntxt, curr->as.if_stmt.condition, &cond_type);
+    if (res != SEM_OK)
     {
-      AstType cond_type = AST_TYPE_UNKNOWN;
-      res = analyze_expr(cntxt, curr->as.if_stmt.condition, &cond_type);
-      if (res != SEM_OK)
-      {
-        return res;
-      }
-
-      // Podmienka v if musi mat typ boolean.
-      if (cond_type != AST_TYPE_BOOLEAN)
-      {
-        return ERR_SEM_TYPE;
-      }
-
-      if (curr->as.if_stmt.then_block != NULL)
-      {
-        res = analyze_stmt(cntxt, curr->as.if_stmt.then_block);
-        if (res != SEM_OK)
-        {
-          return res;
-        }
-      }
-
-      if (curr->as.if_stmt.else_block != NULL)
-      {
-        res = analyze_stmt(cntxt, curr->as.if_stmt.else_block);
-        if (res != SEM_OK)
-        {
-          return res;
-        }
-      }
-
-      break;
+      return res;
     }
 
-    case AST_WHILE:
+    // Podmienka v if musi mat typ boolean.
+    if (cond_type != AST_TYPE_BOOLEAN)
     {
-      AstType cond_type = AST_TYPE_UNKNOWN;
-      res = analyze_expr(cntxt, curr->as.while_stmt.condition, &cond_type);
-      if (res != SEM_OK)
-      {
-        return res;
-      }
-
-      // Podmienka vo while musi mat typ boolean.
-      if (cond_type != AST_TYPE_BOOLEAN)
-      {
-        return ERR_SEM_TYPE;
-      }
-
-      if (curr->as.while_stmt.body != NULL)
-      {
-        res = analyze_stmt(cntxt, curr->as.while_stmt.body);
-        if (res != SEM_OK)
-        {
-          return res;
-        }
-      }
-
-      break;
+      return ERR_SEM_TYPE;
     }
 
-    case AST_EXPR_STMT:
+    BlockInfo then_info;
+    BlockInfo else_info;
+
+    res = analyze_branch(cntxt, curr->as.if_stmt.then_block, &then_info);
+    if (res != SEM_OK)
     {
-      if (curr->as.expr_stmt.expression != NULL)
-      {
-        AstType expr_type = AST_TYPE_UNKNOWN;
-        res = analyze_expr(cntxt, curr->as.expr_stmt.expression, &expr_type);
-        if (res != SEM_OK)
-        {
-          return res;
-        }
-      }
-
-      break;
+      return res;
     }
-    default:
-      break;
+    res = analyze_branch(cntxt, curr->as.if_stmt.else_block, &else_info);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+
+    // if ako posledny prikaz: kazda vetva konci return alebo ma vysledok Unit
+    bool then_ok = then_info.always_returns || then_info.result == AST_TYPE_UNIT;
+    bool else_ok = else_info.always_returns || else_info.result == AST_TYPE_UNIT;
+    info->always_returns = then_info.always_returns && else_info.always_returns;
+    info->result = (then_ok && else_ok) ? AST_TYPE_UNIT : AST_TYPE_UNKNOWN;
+    return SEM_OK;
+  }
+
+  case AST_WHILE:
+  {
+    AstType cond_type = AST_TYPE_UNKNOWN;
+    res = analyze_expr(cntxt, curr->as.while_stmt.condition, &cond_type);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+
+    // Podmienka vo while musi mat typ boolean.
+    if (cond_type != AST_TYPE_BOOLEAN)
+    {
+      return ERR_SEM_TYPE;
+    }
+
+    BlockInfo body_info;
+    res = analyze_branch(cntxt, curr->as.while_stmt.body, &body_info);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+
+    // vysledok cyklu je vzdy Unit
+    return SEM_OK;
+  }
+
+  case AST_EXPR_STMT:
+  {
+    if (curr->as.expr_stmt.expression == NULL)
+    {
+      return SEM_OK;
+    }
+    AstType expr_type = AST_TYPE_UNKNOWN;
+    res = analyze_expr(cntxt, curr->as.expr_stmt.expression, &expr_type);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+    info->result = expr_type;
+    return SEM_OK;
+  }
+
+  // vyraz/volanie priamo ako prikaz (napr. jednoriadkove telo funkcie)
+  case AST_CALL:
+  case AST_IDENTIFIER:
+  case AST_LITERAL:
+  case AST_UNARY:
+  case AST_BINARY:
+  {
+    AstType expr_type = AST_TYPE_UNKNOWN;
+    res = analyze_expr(cntxt, curr, &expr_type);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+    info->result = expr_type;
+    return SEM_OK;
+  }
+
+  default:
+    return ERR_INTERNAL;
+  }
+}
+
+// zoznam prikazov; vysledok = vysledok posledneho prikazu
+static SemanticResult analyze_stmt_list(SemanticContext *cntxt, AstNode *stmts, BlockInfo *info)
+{
+  if (!cntxt || !info)
+  {
+    return ERR_INTERNAL;
+  }
+
+  info->result = AST_TYPE_UNIT;
+  info->always_returns = false;
+
+  for (AstNode *curr = stmts; curr != NULL; curr = curr->next)
+  {
+    BlockInfo si;
+    SemanticResult res = analyze_single(cntxt, curr, &si);
+    if (res != SEM_OK)
+    {
+      return res;
+    }
+    info->result = si.result;
+    if (si.always_returns)
+    {
+      info->always_returns = true; // return uprostred bloku
     }
   }
 
   return SEM_OK;
 }
 
-static SemanticResult analyze_function(SemanticContext *cntxt, AstNode *fn)
+// vlastna analyza funkcie (kontext je uz ulozeny/prazdny)
+static SemanticResult analyze_function_body(SemanticContext *cntxt, AstNode *fn, SymTableItem *sym)
 {
-  if (!cntxt || !fn || fn->kind != AST_FUNCTION)
-  {
-    return ERR_INTERNAL;
-  }
-
-  // 1. nastavenie kontextu funkcie
   cntxt->has_explicit_ret = fn->as.function.has_return_type;
   cntxt->current_func_ret = fn->as.function.has_return_type
                                 ? fn->as.function.return_type
-                                : AST_TYPE_UNIT;
+                                : AST_TYPE_UNKNOWN;
   cntxt->has_return_stmt = false;
 
-  // 2. otvorenie scopu pre lok symboly
+  // scope pre parametre
   SemanticResult res = scope_push(cntxt);
   if (res != SEM_OK)
   {
     return res;
   }
 
-  // 3. vlozenie parametrov do scopu
   for (AstNode *param = fn->as.function.params; param; param = param->next)
   {
     const char *param_name = param->as.parameter.name;
     if (!param_name)
     {
-      scope_pop(cntxt);
       return ERR_INTERNAL;
     }
 
     if (symtable_search(cntxt->current_scope->table, param_name) != NULL)
     {
-      scope_pop(cntxt);
       return ERR_SEM_REDEF;
     }
     SymTableItem item = {
         .key = (char *)param_name,
-        .data_type = (int)param->as.parameter.type,
+        .data_type = param->as.parameter.type,
         .is_function = false,
-        .is_mutable = false,
+        .is_mutable = false, // parameter je nemodifikovatelny
         .is_main = false,
         .has_explicit_type = true,
         .param_count = 0,
@@ -674,36 +878,100 @@ static SemanticResult analyze_function(SemanticContext *cntxt, AstNode *fn)
 
     if (!symtable_insert(&cntxt->current_scope->table, item))
     {
-      scope_pop(cntxt);
       return ERR_INTERNAL;
     }
   }
 
-  // 4. analyza tela funkcie
+  // telo funkcie
+  BlockInfo info = {AST_TYPE_UNIT, false};
   if (fn->as.function.body != NULL)
   {
-    res = analyze_stmt(cntxt, fn->as.function.body);
+    res = analyze_stmt_list(cntxt, fn->as.function.body, &info);
     if (res != SEM_OK)
     {
-      scope_pop(cntxt);
       return res;
     }
   }
 
-  // 5. zatvorenie scopu
-  res = scope_pop(cntxt);
-  if (res != SEM_OK)
+  // vyhodnotenie navratoveho typu
+  AstType final_type;
+  if (fn->as.function.has_return_type)
   {
-    return res;
+    final_type = fn->as.function.return_type;
+    // pri explicitnom Unit sa vysledok tela zahodi
+    if (final_type != AST_TYPE_UNIT && !info.always_returns)
+    {
+      if (!is_value_type(info.result) || !assignable(final_type, info.result))
+      {
+        return ERR_SEM_TYPE;
+      }
+    }
+  }
+  else
+  {
+    // bez explicitneho typu sa odvodi z vysledku tela (return tu nesmie byt)
+    if (cntxt->has_return_stmt || !is_value_type(info.result))
+    {
+      return ERR_SEM_TYPE;
+    }
+    final_type = info.result;
   }
 
-  // 6. ak fn vracia hodnotu musi mat return
-  if (cntxt->current_func_ret != AST_TYPE_UNIT && !cntxt->has_return_stmt)
-  {
-    return ERR_SEM_TYPE;
-  }
-
+  sym->data_type = final_type;
+  fn->inferred_type = final_type;
   return SEM_OK;
+}
+
+// analyza funkcie s ulozenim/obnovenim kontextu (kvoli odvodzovaniu
+// typu pri volani funkcie definovanej neskor)
+static SemanticResult analyze_function(SemanticContext *cntxt, AstNode *fn)
+{
+  if (!cntxt || !fn || fn->kind != AST_FUNCTION)
+  {
+    return ERR_INTERNAL;
+  }
+
+  SymTableItem *sym = symtable_search(cntxt->global_table, fn->as.function.name);
+  if (!sym)
+  {
+    return ERR_INTERNAL;
+  }
+  if (sym->state == 2)
+  {
+    return SEM_OK; // uz analyzovana
+  }
+  if (sym->state == 1)
+  {
+    return ERR_SEM_TYPE; // rekurzia bez explicitneho typu
+  }
+  sym->state = 1;
+
+  // ulozenie kontextu volajucej funkcie
+  ScopeNode *saved_scope = cntxt->current_scope;
+  AstType saved_ret = cntxt->current_func_ret;
+  bool saved_explicit = cntxt->has_explicit_ret;
+  bool saved_has_return = cntxt->has_return_stmt;
+  cntxt->current_scope = NULL;
+
+  SemanticResult res = analyze_function_body(cntxt, fn, sym);
+
+  // uvolnenie vsetkych scopov tejto funkcie (aj pri chybe)
+  while (cntxt->current_scope)
+  {
+    scope_pop(cntxt);
+  }
+
+  // obnovenie kontextu
+  cntxt->current_scope = saved_scope;
+  cntxt->current_func_ret = saved_ret;
+  cntxt->has_explicit_ret = saved_explicit;
+  cntxt->has_return_stmt = saved_has_return;
+
+  if (res == SEM_OK)
+  {
+    sym->state = 2;
+  }
+  return res;
 }
 
 SemanticResult semantic_analyze(SemanticContext *cntxt, AstNode *root)
