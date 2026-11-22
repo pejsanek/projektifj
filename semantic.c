@@ -691,7 +691,7 @@ static SemanticResult analyze_single(SemanticContext *cntxt, AstNode *curr, Bloc
       {
         return ERR_SEM_TYPE;
       }
-      // pri explicitnom Unit sa hodnota zahodi, inak musi byt kompatibilna
+      // pri explicitnom Unit sa hodnota zahodi inak musi byt kompatibilna
       if (cntxt->current_func_ret != AST_TYPE_UNIT &&
           !assignable(cntxt->current_func_ret, ret_type))
       {
@@ -716,7 +716,7 @@ static SemanticResult analyze_single(SemanticContext *cntxt, AstNode *curr, Bloc
       return res;
     }
 
-    // Podmienka v if musi mat typ boolean.
+    // podmienka v if musi mat typ boolean
     if (cond_type != AST_TYPE_BOOLEAN)
     {
       return ERR_SEM_TYPE;
@@ -753,7 +753,7 @@ static SemanticResult analyze_single(SemanticContext *cntxt, AstNode *curr, Bloc
       return res;
     }
 
-    // Podmienka vo while musi mat typ boolean.
+    // podmienka vo while musi mat typ boolean
     if (cond_type != AST_TYPE_BOOLEAN)
     {
       return ERR_SEM_TYPE;
@@ -786,7 +786,7 @@ static SemanticResult analyze_single(SemanticContext *cntxt, AstNode *curr, Bloc
     return SEM_OK;
   }
 
-  // vyraz/volanie priamo ako prikaz (napr. jednoriadkove telo funkcie)
+  // vyraz/volanie priamo ako prikaz
   case AST_CALL:
   case AST_IDENTIFIER:
   case AST_LITERAL:
@@ -837,7 +837,7 @@ static SemanticResult analyze_stmt_list(SemanticContext *cntxt, AstNode *stmts, 
   return SEM_OK;
 }
 
-// vlastna analyza funkcie (kontext je uz ulozeny/prazdny)
+// vlastna analyza funkcie
 static SemanticResult analyze_function_body(SemanticContext *cntxt, AstNode *fn, SymTableItem *sym)
 {
   cntxt->has_explicit_ret = fn->as.function.has_return_type;
@@ -882,7 +882,6 @@ static SemanticResult analyze_function_body(SemanticContext *cntxt, AstNode *fn,
     }
   }
 
-  // telo funkcie
   BlockInfo info = {AST_TYPE_UNIT, false};
   if (fn->as.function.body != NULL)
   {
@@ -909,7 +908,7 @@ static SemanticResult analyze_function_body(SemanticContext *cntxt, AstNode *fn,
   }
   else
   {
-    // bez explicitneho typu sa odvodi z vysledku tela (return tu nesmie byt)
+    // bez explicitneho typu sa odvodi z vysledku tela 
     if (cntxt->has_return_stmt || !is_value_type(info.result))
     {
       return ERR_SEM_TYPE;
@@ -922,8 +921,7 @@ static SemanticResult analyze_function_body(SemanticContext *cntxt, AstNode *fn,
   return SEM_OK;
 }
 
-// analyza funkcie s ulozenim/obnovenim kontextu (kvoli odvodzovaniu
-// typu pri volani funkcie definovanej neskor)
+// analyza funkcie s ulozenim/obnovenim kontextu
 static SemanticResult analyze_function(SemanticContext *cntxt, AstNode *fn)
 {
   if (!cntxt || !fn || fn->kind != AST_FUNCTION)
