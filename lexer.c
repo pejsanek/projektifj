@@ -93,7 +93,7 @@ static TokenType keyword_type(const char *word)
 {
     if (strcmp(word, "def") == 0) return TOKEN_KW_DEF;
     if (strcmp(word, "do") == 0) return TOKEN_KW_DO;
-    if (strcmp(word, "Doublef") == 0) return TOKEN_KW_DOUBLE;
+    if (strcmp(word, "Double") == 0) return TOKEN_KW_DOUBLE;
     if (strcmp(word, "else") == 0) return TOKEN_KW_ELSE;
     if (strcmp(word, "if") == 0) return TOKEN_KW_IF;
     if (strcmp(word, "import") == 0) return TOKEN_KW_IMPORT;
@@ -116,9 +116,10 @@ static TokenType keyword_type(const char *word)
 
     return TOKEN_IDENTIFIER;
 }
- 
+
 //read id/kw
-static Token lexer_read_identifier(Lexer *lexer){
+static Token lexer_read_identifier(Lexer *lexer)
+{
     unsigned int start_line = lexer->line;
     unsigned int start_column = lexer->column;
 
@@ -130,7 +131,7 @@ static Token lexer_read_identifier(Lexer *lexer){
     if (buffer == NULL) {
         lexer->has_error = true;
 
-        return token_create(TOKEN_ERROR, NULL, 0, start_line, start_column );
+        return token_create(TOKEN_ERROR, NULL, 0, start_line, start_column);
     }
 
     while (is_identifier_continue(lexer->current_char))
@@ -151,22 +152,26 @@ static Token lexer_read_identifier(Lexer *lexer){
             buffer = new_buffer;
         }
 
+            //save char and move to next
+            buffer[length++] = lexer->current_char;
+            lexer_advance(lexer);
+    }
         buffer[length] = '\0';
 
         //underscore only = invalid
         if (length == 1 && buffer[0] == '_'){
             lexer->has_error = true;
             Token token = token_create(TOKEN_ERROR, NULL, 0, start_line, start_column);
+            
             free(buffer);
             return token;
         }
 
         TokenType type = keyword_type(buffer);
         Token token = token_create(type, buffer, length, start_line, start_column);
+        
         free(buffer);
         return token;
-    }
-    
 }
 
 //
