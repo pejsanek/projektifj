@@ -305,6 +305,87 @@ error:
     return token_create(TOKEN_ERROR, NULL, 0, start_line, start_column);
 }
 
+//read operators 
+static Token lexer_read_operator(Lexer *lexer)
+{
+    unsigned int start_line = lexer->line;
+    unsigned int start_column = lexer->column;
+
+    TokenType type;
+    char text[3] = {0};
+    size_t length = 1;
+
+    text[0] = lexer->current_char;
+    lexer_advance(lexer);
+
+    switch (text[0])
+    {
+        case '+': type = TOKEN_PLUS; break;
+        case '-': type = TOKEN_MINUS; break;
+        case '*': type = TOKEN_MULTIPLY; break;
+        case '/': type = TOKEN_DIVIDE; break;
+
+        case '(': type = TOKEN_LPAREN; break;
+        case ')': type = TOKEN_RPAREN; break;
+        case ',': type = TOKEN_COMMA; break;
+        case ';': type = TOKEN_SEMICOLON; break;
+        case ':': type = TOKEN_COLON; break;
+        case '.': type = TOKEN_DOT; break;
+        case '@': type = TOKEN_AT; break;
+
+        case '=':
+            type = TOKEN_ASSIGN;
+
+            if (lexer->current_char == '=')
+                type = TOKEN_EQUAL;
+
+            break;
+
+        case '<':
+            type = TOKEN_LESS;
+
+            if (lexer->current_char == '=')
+                type = TOKEN_LESS_EQUAL;
+
+            break;
+
+        case '>':
+            type = TOKEN_GREATER;
+
+            if (lexer->current_char == '=')
+                type = TOKEN_GREATER_EQUAL;
+
+            break;
+
+        case '!':
+            if (lexer->current_char == '=')
+                type = TOKEN_NOT_EQUAL;
+            else
+                type = TOKEN_ERROR;
+
+            break;
+
+        default:
+            type = TOKEN_ERROR;
+            break;
+    }
+
+    //more char operators
+    if (type == TOKEN_EQUAL ||
+        type == TOKEN_NOT_EQUAL ||
+        type == TOKEN_LESS_EQUAL ||
+        type == TOKEN_GREATER_EQUAL)
+    {
+        text[length++] = lexer->current_char;
+        lexer_advance(lexer);
+    }
+
+    if (type == TOKEN_ERROR)
+        lexer->has_error = true;
+
+    return token_create(type, text, length, start_line, start_column);
+}
+
 Token lexer_next_token(Lexer *lexer)
 {
     //skip spaces
@@ -337,11 +418,6 @@ Token lexer_next_token(Lexer *lexer)
     }
 
     //Invalid char
-    char invalid_char = (char)lexer->current_char;
-    lexer_advance(lexer);
-
-    lexer->has_error = true;
-
-    return token_create(TOKEN_ERROR, &invalid_char, 1,start_line, start_column);
+    return lexer_read_operator(lexer);
 }
 
