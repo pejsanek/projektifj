@@ -174,7 +174,137 @@ static Token lexer_read_identifier(Lexer *lexer)
         return token;
 }
 
-//
+//next char preview
+static int lexer_peek(Lexer *lexer){
+
+    int c = fgetc(lexer->source);
+
+    if(c != EOF) ungetc(c,lexer->source);
+
+    return c;
+}
+
+static bool number_append(Lexer *lexer, char **buffer, size_t *length, size_t *capacity){
+    
+    if (*length + 1 >= *capacity) {
+        size_t new_capacity = *capacity * 2;
+        char *new_buffer = realloc(*buffer, new_capacity);
+
+        if (new_buffer == NULL)
+            return false;
+
+        *buffer = new_buffer;
+        *capacity = new_capacity;
+    }
+
+    (*buffer)[(*length)++] = lexer->current_char;
+    lexer_advance(lexer);
+
+    return true;
+}
+
+static bool lexer_read_digits(Lexer *lexer, char **buffer,
+                              size_t *length, size_t *capacity)
+{
+    if (!is_digit(lexer->current_char))
+        return false;
+
+    while (is_digit(lexer->current_char))
+    {
+        if (!number_append(lexer, buffer, length, capacity))
+            return false;
+
+        if (lexer->current_char == '_') {
+            if (!number_append(lexer, buffer, length, capacity))
+                return false;
+
+            if (!is_digit(lexer->current_char))
+                return false;
+        }
+    }
+
+    return true;
+}
+
+//read int || double
+static Token lexer_read_number(Lexer *lexer)
+{
+    unsigned int start_line = lexer->line;
+    unsigned int start_column = lexer->column;
+
+    size_t capacity = 16;
+    size_t length = 0;
+
+    TokenType type = TOKEN_INT_LITERAL;
+
+    char *buffer = malloc(capacity);
+
+    if(buffer == NULL) goto error;
+
+    //int part
+    if (is_digit(lexer->current_char))
+    {
+        if(!lexer_read_digits(lexer, &buffer, &length, &capacity)) goto error;
+    }
+
+    //decimal part
+    if (lexer->current_char == '.' && is_digit(lexer_peek(lexer)))
+    {
+        type = TOKEN_DOUBLE_LITERAL;
+
+        if(!number_append(lexer,&buffer, &length, &capacity)) goto error;
+
+        if(!lexer_read_digits(lexer,&buffer, &length, &capacity)) goto error;
+    }
+
+    //exponent
+    if(lexer->current_char == 'e' || lexer->current_char == 'E')
+    {
+        type = TOKEN_DOUBLE_LITERAL;
+
+        if(!number_append(lexer,&buffer, &length, &capacity)) goto error;
+
+        //optional exponent sign
+        if (lexer->current_char == '+' ||
+            lexer->current_char == '-') {
+
+            if (!number_append(lexer, &buffer, &length, &capacity)) goto error;
+        }
+
+        if (!lexer_read_digits(lexer, &buffer, &length, &capacity)) goto error;
+    }
+
+    //optional double suffix
+    if(type == TOKEN_DOUBLE_LITERAL && (lexer->current_char == 'd' || lexer->current_char == 'D'))
+    {
+        if (!number_append(lexer, &buffer, &length, &capacity)) goto error;
+    }    
+
+    //nonzero int cant start with 0
+    if(type == TOKEN_INT_LITERAL && buffer[0]=='0')
+    {
+        for(size_t i = 1; i < length; i++){
+            if(buffer[i] != '0' && buffer[i] != '_') goto error;
+        }
+    }
+
+    //invalid chars after num
+    if (is_identifier_continue(lexer->current_char))
+        goto error;
+
+    buffer[length] = '\0';
+
+    Token token = token_create(type, buffer, length, start_line, start_column);
+
+    free(buffer);
+    return token;
+
+error:
+    free(buffer);
+    lexer->has_error = true;
+    return token_create(TOKEN_ERROR, NULL, 0, start_line, start_column);
+}
+
 Token lexer_next_token(Lexer *lexer)
 {
     //skip spaces
@@ -200,6 +330,11 @@ Token lexer_next_token(Lexer *lexer)
 
     //ID or KW
     if(is_identifier_start(lexer->current_char)) return lexer_read_identifier(lexer);
+
+    //Numbers
+    if(is_digit(lexer->current_char) || (lexer->current_char =='.' && is_digit(lexer_peek(lexer)))){
+        return lexer_read_number(lexer);
+    }
 
     //Invalid char
     char invalid_char = (char)lexer->current_char;
