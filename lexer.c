@@ -56,6 +56,13 @@ void lexer_init(Lexer *lexer, FILE *source)
     lexer->column = 1;
     lexer->has_error = false;
     lexer->current_char = fgetc(source);
+
+    lexer->indent_stack[0] = 0;
+    lexer->indent_top = 0;
+    lexer->pending_dedents = 0;
+    lexer->at_line_start = true;
+    lexer->line_has_token = false;
+    lexer->paren_depth = 0;
 }
 
 //Free token
@@ -540,8 +547,65 @@ static bool lexer_skip_block_comment(Lexer *lexer, bool *multiline)
 
 }
 
+static TokenType lexer_check_indent(Lexer *lexer,
+                                    unsigned int indent)
+{
+    unsigned int current =
+        lexer->indent_stack[lexer->indent_top];
+
+    // INDENT
+    if (indent > current) {
+        if (lexer->indent_top >= 255)
+            return TOKEN_ERROR;
+
+        lexer->indent_stack[++lexer->indent_top] = indent;
+        return TOKEN_INDENT;
+    }
+
+    // DEDENT
+    while (indent < lexer->indent_stack[lexer->indent_top]) {
+        lexer->indent_top--;
+        lexer->pending_dedents++;
+    }
+
+    // Invalid indentation
+    if (indent != lexer->indent_stack[lexer->indent_top])
+        return TOKEN_ERROR;
+
+    if (lexer->pending_dedents > 0) {
+        lexer->pending_dedents--;
+        return TOKEN_DEDENT;
+    }
+
+    return TOKEN_EOF;
+}
+
 Token lexer_next_token(Lexer *lexer)
 {
+restart:
+    //remaining dedent tokens
+    if(lexer->pending_dedents > 0){
+        lexer->pending_dedents--;
+
+        return token_create(TOKEN_DEDENT, NULL, 0, lexer->line, lexer->column);
+    }
+
+    unsigned int indent = 0;
+    bool has_tab = false;
+
+    //count indentation
+    if (lexer->at_line_start) {
+        while (lexer->current_char == ' ' || lexer->current_char == '\t') {
+
+            if (lexer->current_char == ' ')
+                indent++;
+            else
+                has_tab = true;
+
+            lexer_advance(lexer);
+        }
+    }
+
     //skip spaces and comments
     while (1)
     {
@@ -561,10 +625,6 @@ Token lexer_next_token(Lexer *lexer)
                 lexer->current_char != EOF)
             {
                 lexer_advance(lexer);
-            }
-
-            if (lexer->current_char == EOF) {
-                return token_create(TOKEN_NEWLINE, "\n", 1, lexer->line, lexer->column);
             }
 
             break;
@@ -595,11 +655,7 @@ Token lexer_next_token(Lexer *lexer)
                     lexer_advance(lexer);
                 }
 
-                if (lexer->current_char == EOF) {
-                    return token_create(TOKEN_NEWLINE, "\n", 1, lexer->line, lexer->column);
-                }
-
-                if (lexer->current_char != '\n') {
+                if (lexer->current_char != '\n' && lexer->current_char != EOF) {
                     lexer->has_error = true;
 
                     return token_create(TOKEN_ERROR, NULL, 0, lexer->line, lexer->column);
@@ -615,9 +671,25 @@ Token lexer_next_token(Lexer *lexer)
     }
 
     //EOF
-    if(lexer->current_char == EOF){
-        return token_create(TOKEN_EOF,NULL,0,lexer->line, lexer->column);
+    if (lexer->current_char == EOF) {
+
+    if (lexer->line_has_token && lexer->paren_depth == 0) {
+        lexer->line_has_token = false;
+
+        return token_create(TOKEN_NEWLINE, "\n", 1,
+                            lexer->line, lexer->column);
     }
+
+    if (lexer->indent_top > 0) {
+        lexer->indent_top--;
+
+        return token_create(TOKEN_DEDENT, NULL, 0,
+                            lexer->line, lexer->column);
+    }
+
+    return token_create(TOKEN_EOF, NULL, 0,
+                        lexer->line, lexer->column);
+}
 
     unsigned int start_line = lexer->line;
     unsigned int start_column = lexer->column;
@@ -625,9 +697,35 @@ Token lexer_next_token(Lexer *lexer)
     //New line
     if(lexer->current_char == '\n'){
         lexer_advance(lexer);
+        lexer->at_line_start = true;
+
+        if(lexer->paren_depth > 0 || !lexer->line_has_token) goto restart;
+
+        lexer->line_has_token = false;
 
         return token_create(TOKEN_NEWLINE, "\n", 1, start_line, start_column);
     }
+
+    //Indentation
+    if (lexer->at_line_start) {
+        lexer->at_line_start = false;
+
+        if (has_tab || (lexer->paren_depth > 0 &&
+            indent <= lexer->indent_stack[lexer->indent_top]))
+            goto indent_error;
+
+        if (lexer->paren_depth == 0) {
+            TokenType type = lexer_check_indent(lexer, indent);
+
+            if (type == TOKEN_ERROR)
+                goto indent_error;
+
+            if (type != TOKEN_EOF)
+                return token_create(type, NULL, 0, start_line, start_column);
+        }
+    }
+
+    lexer->line_has_token = true;
 
     //ID or KW
     if(is_identifier_start(lexer->current_char)) return lexer_read_identifier(lexer);
@@ -640,7 +738,19 @@ Token lexer_next_token(Lexer *lexer)
     //String
     if(lexer->current_char == '"') return lexer_read_string(lexer);
 
-    //Invalid char
-    return lexer_read_operator(lexer);
+    //Operators
+    Token token = lexer_read_operator(lexer);
+
+    if (token.type == TOKEN_LPAREN) lexer->paren_depth++;
+    else if (token.type == TOKEN_RPAREN && lexer->paren_depth > 0)
+        lexer->paren_depth--;
+
+    return token;
+
+    indent_error:
+        lexer->has_error = true;
+        lexer->pending_dedents = 0;
+
+        return token_create(TOKEN_ERROR, NULL, 0, lexer->line, lexer->column);
 }
 

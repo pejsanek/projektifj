@@ -12,6 +12,14 @@ typedef struct {
     unsigned int line;
     unsigned int column;
     bool has_error;
+
+    unsigned int indent_stack[256];
+    int indent_top;
+    int pending_dedents;
+
+    bool at_line_start;
+    bool line_has_token;
+    int paren_depth;
 } Lexer;
 
 //Initialization
