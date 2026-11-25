@@ -4,6 +4,8 @@
 #include <memory.h>
 #include <stdlib.h>
 
+#define BUFFER_STARTING_SIZE 1024
+
 typedef struct
 {
     char *data;
@@ -18,7 +20,7 @@ static bool buffer_expand(Buffer *b, size_t extra)
 
     size_t new_max = b->max;
     if (b->max == 0)
-        new_max = 1024;
+        new_max = BUFFER_STARTING_SIZE;
     
     while (new_max < b->max + extra + 1)
         new_max *=2
