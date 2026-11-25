@@ -495,13 +495,124 @@ error:
     return token_create(TOKEN_ERROR, NULL, 0, start_line, start_column);
 }
 
+//skip block comments
+static bool lexer_skip_block_comment(Lexer *lexer, bool *multiline)
+{
+    int depth = 1;
+    *multiline = false;
+
+    //skip "/*"
+    lexer_advance(lexer);
+    lexer_advance(lexer);
+
+    while (depth > 0)
+    {
+        if (lexer->current_char == EOF)
+            return false;
+
+        if (lexer->current_char == '\n')
+            *multiline = true;
+
+        //opening nested comment
+        if (lexer->current_char == '/' &&
+            lexer_peek(lexer) == '*') {
+
+            depth++;
+            lexer_advance(lexer);
+            lexer_advance(lexer);
+        }
+
+        // Closing comment
+        else if (lexer->current_char == '*' &&
+                 lexer_peek(lexer) == '/') {
+
+            depth--;
+            lexer_advance(lexer);
+            lexer_advance(lexer);
+        }
+
+        else {
+            lexer_advance(lexer);
+        }
+    }
+
+    return true;
+
+}
+
 Token lexer_next_token(Lexer *lexer)
 {
-    //skip spaces
-    while (lexer->current_char == ' '||
+    //skip spaces and comments
+    while (1)
+    {
+        //skip whitespace
+        while (lexer->current_char == ' ' ||
             lexer->current_char == '\t' ||
             lexer->current_char == '\r')
-    {lexer_advance(lexer);}
+        {
+            lexer_advance(lexer);
+        }
+
+        //line comment
+        if (lexer->current_char == '/' &&
+            lexer_peek(lexer) == '/') {
+
+            while (lexer->current_char != '\n' &&
+                lexer->current_char != EOF)
+            {
+                lexer_advance(lexer);
+            }
+
+            if (lexer->current_char == EOF) {
+                return token_create(TOKEN_NEWLINE, "\n", 1, lexer->line, lexer->column);
+            }
+
+            break;
+        }
+
+        //block comment
+        if (lexer->current_char == '/' &&
+            lexer_peek(lexer) == '*') {
+
+            unsigned int line = lexer->line;
+            unsigned int column = lexer->column;
+
+            bool multiline;
+
+            if (!lexer_skip_block_comment(lexer, &multiline)) {
+                lexer->has_error = true;
+
+                return token_create(TOKEN_ERROR, NULL, 0, line, column);
+            }
+
+            //multiline block comment
+            if (multiline) {
+
+                while (lexer->current_char == ' ' ||
+                    lexer->current_char == '\t' ||
+                    lexer->current_char == '\r')
+                {
+                    lexer_advance(lexer);
+                }
+
+                if (lexer->current_char == EOF) {
+                    return token_create(TOKEN_NEWLINE, "\n", 1, lexer->line, lexer->column);
+                }
+
+                if (lexer->current_char != '\n') {
+                    lexer->has_error = true;
+
+                    return token_create(TOKEN_ERROR, NULL, 0, lexer->line, lexer->column);
+                }
+
+                break;
+            }
+
+            continue;
+        }
+
+        break;
+    }
 
     //EOF
     if(lexer->current_char == EOF){
