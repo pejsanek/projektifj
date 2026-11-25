@@ -1,7 +1,6 @@
 #include "lexer.h"
 
 #include <stdlib.h>
-#include <ctype.h>
 #include <string.h>
 
 //Load next char
