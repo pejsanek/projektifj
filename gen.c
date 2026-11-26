@@ -26,6 +26,16 @@ static void emit( const char *fmt, ...)
     fputc(current_state.out, '\n');
 }
 
+static void gen_expr(const AstNode *n)
+{
+
+}
+
+static void gen_expr_as(const AstNode *n, const AstType type)
+{
+
+}
+
 static void gen_defvars(const AstNode *n)
 {
     if (!n) return;
@@ -51,16 +61,45 @@ static void gen_defvars(const AstNode *n)
     }
 }
 
+static bool is_expression(const AstNode *n)
+{
+    switch (n->kind) 
+    {
+        case AST_EXPR_STMT: case AST_CALL: case AST_IDENTIFIER:
+        case AST_LITERAL: case AST_UNARY: case AST_BINARY:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static void gen_pop_params(const AstNode *p)
+{
+    if (!p)
+        return;
+    gen_pop_params(p->next);
+    emit("POPS LF@%s$%u", p->as.parameter.name, p->as.parameter.id);
+}
+
 static void gen_body(AstNode *n)
 {
     const AstNode *last  = n;
-    if (n->kind == AST_BLOCK)
+    if (n && (n->kind == AST_BLOCK))
     {
         for (last = n->as.block.statements ; last->next ; last = last->next)
             gen_statement();
     }
     //spracúvame všetky statementy vo funkcii okrem posledného, ten sa spracúva zvlášt pretože musí nechať návratovú hodnotu na zásobníku
-    
+    if (last && current_state.func_ret != AST_TYPE_UNIT && is_expression(last)) 
+    {
+        const AstNode *e = last->kind == AST_EXPR_STMT ? last->as.expr_stmt.expression : last;
+        gen_expr_as(e, current_state.func_ret);
+    } else 
+    {
+        if (last)
+            gen_stmt(last);
+        emit("PUSHS nil@nil");
+    }   
 }
 
 static void gen_function(AstNode *fn)
@@ -74,7 +113,9 @@ static void gen_function(AstNode *fn)
     for (AstNode *param = fn->as.function.params; param; param = param->next)
         emit("DEFVAR LF@%s$%u", param->as.parameter.name, param->as.parameter.id);
     
-    
+    gen_pop_params(fn->as.function.params);
+    emit("POPFRAME");;
+    emit("RETURN");
 }
 
 int generate(AstNode *program,  SymTable st, FILE *outs)
