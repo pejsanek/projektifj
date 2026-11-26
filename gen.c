@@ -7,124 +7,82 @@
 
 typedef struct
 {
-    Buffer *current;
-    Buffer *current_vars;
-    Buffer *out_buffer;
+    FILE *out;
+    SymTable table;
 
-    unsigned next_var_id;
-    const AstNode *func;
+    AstType func_ret;
 
     bool error;
 } gen_state;
 
 static gen_state current_state;
 
-#define BIND_CBUFFER(b) current_state.current = &b 
-#define BIND_VBUFFER(b) current_state.current_vars = &b
-#define UNBIND_CBUFFER() current_state.current = NULL
-#define UNBIND_VBUFFER() current_state.current = NULL
-#define APPEND_CBUFFER(b) buffer_append(current_state.current, b)
-
 static void emit( const char *fmt, ...)
 {
     va_list al;
     va_start(al, fmt);
-    buffer_vprintf(current_state.current, fmt, al);
+    vfprintf(current_state.out, fmt, al);
     va_end(al);
-    buffer_write(current_state.current, '\n', 1);
+    fputc(current_state.out, '\n');
 }
 
-static unsigned declare_var(char *name, AstType type)
+static void gen_defvars(const AstNode *n)
 {
-    unsigned id = current_state.next_var_id++;
-    emit("DEFVAR LF@%s$%u", name, id);
-    return id;
+    if (!n) return;
+
+    switch (n->kind)
+    {
+        case AST_BLOCK:
+            for (AstNode *s = n->as.block.statements; s ; s = s->next)
+                gen_defvars(s);
+            break;
+        case AST_IF:
+            gen_defvars(n->as.if_stmt.then_block);
+            gen_defvars(n->as.if_stmt.else_block);
+            break;
+        case AST_WHILE:
+            gen_defvars(n->as.while_stmt.body);
+            break;
+        case AST_VAR_DECL:
+            emit("DEFVAR LF@%s$%u", n->as.var_decl.name, n->as.var_decl.id);
+            break;
+        default:
+            break;
+    }
 }
 
 static void gen_body(AstNode *n)
 {
+    const AstNode *last  = n;
     if (n->kind == AST_BLOCK)
     {
-        const AstNode *s = n->as.block.statements;
-        for (; s ; s = s->next)
+        for (last = n->as.block.statements ; last->next ; last = last->next)
             gen_statement();
-    } else
-    {
-        gen_statement();
     }
+    //spracúvame všetky statementy vo funkcii okrem posledného, ten sa spracúva zvlášt pretože musí nechať návratovú hodnotu na zásobníku
+    
 }
 
 static void gen_function(AstNode *fn)
 {
-    current_state.func = fn;
-
-    size_t p_count = 0;
-    for (AstNode *p = fn->as.function.params; p ; p->next)
-        p_count++;
-
-    Buffer vars = {0};
-    Buffer fn_body = {0};
-
-    BIND_CBUFFER(fn_body);
-    BIND_VBUFFER(vars);
-
-    if (p_count > 0) {
-        const AstNode **ps = malloc(p_count * sizeof *ps);
-        unsigned *ids = malloc(p_count * sizeof *ids);
-        if (!ps || !ids) 
-        {
-            current_state.error = true;
-            return;
-        } else 
-        {
-            size_t i = 0;
-            for (const AstNode *p = fn->as.function.params; p; p = p->next, i++) {
-                ps[i] = p;
-                ids[i] = declare_var(p->as.parameter.name, p->as.parameter.type);
-            }
-            for (size_t k = p_count; k-- > 0;)
-                emit("POPS LF@%s$%u", ps[k]->as.parameter.name, ids[k]);
-        }
-        free(ps);
-        free(ids);
-    }
-
-    //necha navratovu hodnotu na zasobniku
-    AstType return_type = fn->as.function.return_type;
-    gen_body(fn->as.function.body);
- 
-    if (return_type == AST_TYPE_UNIT) 
-    {
-        emit("POPS  TRASH");
-        emit("PUSHS nil@nil");
-    }
-    emit("POPFRAME");
-    emit("RETURN");
-
-    BIND_CBUFFER(current_state.out_buffer);
     emit("");
     emit("# def %s", fn->as.function.name);
-    emit("LABEL $f%s", fn->as.function.name);
+    emit("LABEL $f$%s", fn->as.function.name);
     emit("CREATEFRAME");
+    emit("PUSHFRAME");
 
-    APPEND_CBUFFER(&vars);
-    APPEND_CBUFFER(&fn_body);
-
-    UNBIND_VBUFFER();
-
-    buffer_free(&fn_body);
-    buffer_free(&vars);
-    current_state.func = NULL;
+    for (AstNode *param = fn->as.function.params; param; param = param->next)
+        emit("DEFVAR LF@%s$%u", param->as.parameter.name, param->as.parameter.id);
+    
+    
 }
 
-int generate(AstNode *program, FILE *outs)
+int generate(AstNode *program,  SymTable st, FILE *outs)
 {
     if (!program || !outs) return 1;
     if (program->kind != AST_PROGRAM) return 2;
 
-    gen_state state = {0};
-
-    BIND_CBUFFER(current_state.out_buffer);
+    gen_state state = { .out = outs, .table = st };
 
     const AstNode *main_fn = NULL;
     for (const AstNode *f = program->as.program.functions; f; f = f->next)
@@ -137,11 +95,9 @@ int generate(AstNode *program, FILE *outs)
     emit("DEFVAR TRASH");
     emit("CALL $f%s", main_fn->as.function.name);
 
-    for (const AstNode *f = program->as.program.functions; f; f = f->next)
+    for (const AstNode *f = program->as.program.functions; f && ! current_state.error; f = f->next)
         gen_function(f);
     
-    buffer_free(current_state.out_buffer);
-
     if (current_state.error) return 4;
 
     return 0;

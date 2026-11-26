@@ -2,8 +2,9 @@
 #define GEN_H
 
 #include "ast.h"
+#include "symtable.h"
 #include <stdio.h>
 
-int generate(AstNode *tree, FILE *outs);
+int generate(AstNode *tree, SymTable st, FILE *outs);
 
 #endif
