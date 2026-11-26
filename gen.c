@@ -1,7 +1,7 @@
 #include "gen.h"
 #include <stdbool.h>
 #include <stdarg.h>
-#include <memory.h>
+#include <string.h>
 #include <stdlib.h>
 
 #define T1 "GF@$t1"
@@ -15,11 +15,22 @@ typedef struct
     SymTable table;
 
     AstType func_ret;
+    unsigned next_label;
 
     bool error;
 } gen_state;
 
 static gen_state current_state;
+
+static unsigned new_label()
+{
+    return ++(current_state.next_label);
+}
+
+//tieto deklaracie umoznuju funkciam sa volat navzajom
+static void gen_expr_as(const AstNode *as, const AstType type);
+static void gen_stmt(const AstNode *as);
+
 
 static void emit( const char *fmt, ...)
 {
@@ -27,7 +38,7 @@ static void emit( const char *fmt, ...)
     va_start(al, fmt);
     vfprintf(current_state.out, fmt, al);
     va_end(al);
-    fputc(current_state.out, '\n');
+    fputc('\n', current_state.out);
 }
 
 static bool is_numeric(AstType t) { return t == AST_TYPE_INT || t == AST_TYPE_DOUBLE; }
@@ -76,20 +87,19 @@ static void gen_binary(AstNode *expr)
     }
 }
 
-static void put_string_literal(FILE *f, const char *text, bool multiline)
-{
-    (void)multiline;
-    fputs("string@", f);
-    for (const char *p = text; *p; p++)
-        put_string_char(f, (unsigned char)*p);
-}
-
 static void put_string_char(FILE *f, unsigned char c)
 {
     if (c <= 32 || c == '#' || c == '\\')
         fprintf(f, "\\%03u", (unsigned)c);
     else
         fputc(c, f);
+}
+
+static void put_string_literal(FILE *f, const char *text)
+{
+    fputs("string@", f);
+    for (const char *p = text; *p; p++)
+        put_string_char(f, (unsigned char)*p);
 }
 
 static void put_int_literal(FILE *f, const char *text)
@@ -126,8 +136,8 @@ static void gen_literal(const AstNode *lit)
     {
         case TOKEN_INT_LITERAL: put_int_literal(current_state.out, text); break;
         case TOKEN_DOUBLE_LITERAL: put_double_literal(text); break;
-        case TOKEN_STRING_LITERAL: put_string_literal(current_state.out, text, false); break;
-        case TOKEN_MULTILINE_STRING_LITERAL: put_string_literal(current_state.out, text, true); break;
+        case TOKEN_STRING_LITERAL: put_string_literal(current_state.out, text); break;
+        case TOKEN_MULTILINE_STRING_LITERAL: put_string_literal(current_state.out, text); break;
         case TOKEN_LPAREN:
         case TOKEN_RPAREN:
         case TOKEN_KW_UNIT: fputs("nil@nil", current_state.out); break;
@@ -155,6 +165,27 @@ static Var var_of(const AstNode *decl)
     return (Var){ "$invalid", 0 };
 }
 
+static void gen_call(const AstNode *call)
+{
+    const char *name = call->as.call.name;
+    const SymTableItem *fn = symtable_search(current_state.table, name);
+    if (!fn || !fn->is_function) 
+    {
+        current_state.error = true;
+        return;
+    }
+ 
+    //argumenty zlava doprava, s konverziou na typ parametra (Any = AST_TYPE_UNKNOWN sa neprevadza).
+    size_t i = 0;
+    for (const AstNode *a = call->as.call.args; a; a = a->next, i++)
+        gen_expr_as(a, i < fn->param_count ? fn->param_types[i] : AST_TYPE_UNKNOWN);
+ 
+    if (fn->is_builtin)
+        emit("# genbuiltin");
+    else
+        emit("CALL $f$%s", name);
+}
+
 static void gen_expr(const AstNode *expr)
 {
     if (!expr)
@@ -179,8 +210,7 @@ static void gen_expr(const AstNode *expr)
             emit("PUSHS LF@%s$%u", v.name, v.id);
         }
         case AST_CALL:
-            //gen_call();
-            emit("# call");
+            gen_call(expr);
         default:
             current_state.error = true;
             break;
@@ -239,13 +269,111 @@ static void gen_pop_params(const AstNode *p)
     emit("POPS LF@%s$%u", p->as.parameter.name, p->as.parameter.id);
 }
 
-static void gen_body(AstNode *n)
+static void gen_body(const AstNode *n) //telo vetyy if, while, atd..
+{
+    if (n && n->kind == AST_BLOCK) 
+    {
+        for (const AstNode *s = n->as.block.statements; s; s = s->next)
+            gen_stmt(s);
+    } else if (n) 
+    {
+        gen_stmt(n);
+    }
+}
+
+static void gen_stmt(const AstNode *s)
+{
+    switch (s->kind) 
+    {
+    case AST_VAR_DECL: 
+    {
+        Var v = var_of(s);
+        gen_expr_as(s->as.var_decl.initializer, s->inferred_type);
+        emit("POPS LF@%s$%u", v.name, v.id);
+        break;
+    }
+ 
+    case AST_ASSIGN: 
+    {
+        Var v = var_of(s->as.assign.decl);
+        gen_expr_as(s->as.assign.value, s->inferred_type);
+        emit("POPS LF@%s$%u", v.name, v.id);
+        break;
+    }
+ 
+    case AST_IF: 
+    {
+        unsigned l = new_label();
+        gen_expr(s->as.if_stmt.condition);
+        emit("PUSHS bool@false");
+        emit("JUMPIFEQS $if$%u$else", l);
+        gen_body(s->as.if_stmt.then_block);
+        emit("JUMP $if$%u$end", l);
+        emit("LABEL $if$%u$else", l);
+        gen_body(s->as.if_stmt.else_block);
+        emit("LABEL $if$%u$end", l);
+        break;
+    }
+ 
+    case AST_WHILE: 
+    {
+        unsigned l = new_label();
+        emit("LABEL $while$%u$start", l);
+        gen_expr(s->as.while_stmt.condition);
+        emit("PUSHS bool@false");
+        emit("JUMPIFEQS $while$%u$end", l);
+        gen_body(s->as.while_stmt.body);
+        emit("JUMP $while$%u$start", l);
+        emit("LABEL $while$%u$end", l);
+        break;
+    }
+ 
+    case AST_RETURN: 
+    {
+        const AstNode *v = s->as.return_stmt.value;
+        if (current_state.func_ret == AST_TYPE_UNIT) 
+        {
+            // hodnota sa vyhodnoti, ale funkcia typu Unit vrati ()
+            if (v) {
+                gen_expr(v);
+                emit("POPS " TRASH);
+            }
+            emit("PUSHS nil@nil");
+        } else 
+        {
+            gen_expr_as(v, current_state.func_ret);
+        }
+        emit("POPFRAME");
+        emit("RETURN");
+        break;
+    }
+ 
+    case AST_EXPR_STMT:
+        if (s->as.expr_stmt.expression) 
+        {
+            gen_expr(s->as.expr_stmt.expression);
+            emit("POPS " TRASH);
+        }
+        break;
+ 
+    case AST_BLOCK:
+        gen_body(s);
+        break;
+ 
+    default:  //vyraz/volanie priamo ako prikaz 
+        gen_expr(s);
+        emit("POPS " TRASH);
+        break;
+    }
+}
+
+static void gen_fn_body(AstNode *n)
 {
     const AstNode *last  = n;
     if (n && (n->kind == AST_BLOCK))
     {
-        for (last = n->as.block.statements ; last->next ; last = last->next)
-            gen_statement();
+        for (last = n->as.block.statements ; last && last->next ; last = last->next)
+            gen_stmt(last);
     }
     //spracúvame všetky statementy vo funkcii okrem posledného, ten sa spracúva zvlášt pretože musí nechať návratovú hodnotu na zásobníku
     if (last && current_state.func_ret != AST_TYPE_UNIT && is_expression(last)) 
@@ -271,6 +399,7 @@ static void gen_function(AstNode *fn)
     for (AstNode *param = fn->as.function.params; param; param = param->next)
         emit("DEFVAR LF@%s$%u", param->as.parameter.name, param->as.parameter.id);
     
+    gen_fn_body(fn);
     gen_pop_params(fn->as.function.params);
     emit("POPFRAME");;
     emit("RETURN");
