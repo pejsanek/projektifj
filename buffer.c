@@ -42,6 +42,11 @@ void buffer_vprintf(Buffer *b, const  char *fmt, va_list al)
     b->len +=  (size_t)n;
 }
 
+void buffer_append(Buffer *dst, Buffer *src)
+{
+    buffer_write(dst, src->data, src->len);
+}
+
 void buffer_free(Buffer *b)
 {
     free(b->data);
