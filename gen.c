@@ -17,6 +17,7 @@ typedef struct
     AstType func_ret;
     unsigned next_label;
 
+    bool substr;
     bool error;
 } gen_state;
 
@@ -69,6 +70,17 @@ static void gen_read(const char *type, const char *fallback)
     emit("PUSHS " T1);
 }
 
+static void gen_substr_function()
+{
+    static const char *const code[] = 
+    {
+        "# builtin substr, dopisat" 
+    };
+    for (size_t i = 0; i < sizeof code / sizeof code[0]; i++)
+        emit("%s", code[i]);
+}
+
+
 static void gen_builtin(const char* name, const AstNode *arg)
 {
     //typ prveho argumentu (pre print a toStr s parametrom Any)
@@ -117,7 +129,8 @@ static void gen_builtin(const char* name, const AstNode *arg)
         emit("INT2CHARS");
     } else if (strcmp(name, "subStr") == 0) 
     {
-        //emit("CALL $builtin$subStr");
+        current_state.substr = true;
+        emit("CALL $builtin$subStr");
     } else {
         current_state.error = true;
     }
@@ -125,7 +138,7 @@ static void gen_builtin(const char* name, const AstNode *arg)
 
 static bool is_numeric(AstType t) { return t == AST_TYPE_INT || t == AST_TYPE_DOUBLE; }
 
-static void gen_binary(AstNode *expr)
+static void gen_binary(const AstNode *expr)
 {
     const AstNode *left = expr->as.binary.left;
     const AstNode *right = expr->as.binary.right;
@@ -453,7 +466,7 @@ static void gen_stmt(const AstNode *s)
     }
 }
 
-static void gen_fn_body(AstNode *n)
+static void gen_fn_body(const AstNode *n)
 {
     const AstNode *last  = n;
     if (n && (n->kind == AST_BLOCK))
@@ -490,14 +503,15 @@ static void gen_function(AstNode *fn)
     gen_defvars(fn->as.function.body);
     gen_pop_params(fn->as.function.params);
     gen_fn_body(fn->as.function.body);
+
     emit("POPFRAME");;
     emit("RETURN");
 }
 
 int generate(AstNode *program,  SymTable st, FILE *outs)
 {
-    if (!program || !outs) return 1;
-    if (program->kind != AST_PROGRAM) return 2;
+    if (!program || !outs) return 99;
+    if (program->kind != AST_PROGRAM) return 99;
 
     current_state.table = st;
     current_state.out = outs;
@@ -520,6 +534,9 @@ int generate(AstNode *program,  SymTable st, FILE *outs)
 
     for (const AstNode *f = program->as.program.functions; f && ! current_state.error; f = f->next)
         gen_function(f);
+
+    if (current_state.substr)
+        gen_substr_function();
     
     if (fflush(outs) != 0 || ferror(outs))
         current_state.error = true;
