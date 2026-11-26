@@ -284,10 +284,10 @@ static void gen_literal(const AstNode *lit)
 typedef struct 
 {
     const char *name;
-    unsigned id;
+    unsigned id; //id sluzi proti konfilktu nazvom
 } Var;
 
-static Var var_of(const AstNode *decl)
+static Var var_of(const AstNode *decl)// meno, id premenej
 {
     if (decl && decl->kind == AST_VAR_DECL)
         return (Var){ decl->as.var_decl.name, decl->as.var_decl.id };
@@ -332,7 +332,7 @@ static void gen_expr(const AstNode *expr)
         case AST_LITERAL:
             gen_literal(expr);
             break;
-        case AST_UNARY:
+        case AST_UNARY: //záporné čísla
             gen_expr(expr->as.unary.operand);
             emit(expr->inferred_type == AST_TYPE_DOUBLE ? "PUSHS float@-0x1p+0" : "PUSHS int@-1");
             emit("MULS");
@@ -355,18 +355,18 @@ static void gen_expr(const AstNode *expr)
     }
 }
 
-static void gen_expr_as(const AstNode *e, const AstType type)
+static void gen_expr_as(const AstNode *e, const AstType type) //implicitna konverzia int to float
 {
     gen_expr(e);
     if (e && type == AST_TYPE_DOUBLE && e->inferred_type == AST_TYPE_INT)
         emit("INT2FLOATS");
 }
 
-static void gen_defvars(const AstNode *n)
+static void gen_defvars(const AstNode *n) //premenne pre podbloky
 {
     if (!n) return;
 
-    switch (n->kind)
+    switch (n->kind) //rekurziou prechadzame podbloky dokym sa nedostaneme k samotnym deklaraciam
     {
         case AST_BLOCK:
             for (AstNode *s = n->as.block.statements; s ; s = s->next)
@@ -379,7 +379,7 @@ static void gen_defvars(const AstNode *n)
         case AST_WHILE:
             gen_defvars(n->as.while_stmt.body);
             break;
-        case AST_VAR_DECL:
+        case AST_VAR_DECL: //samotna deklaracia premennych
             emit("DEFVAR LF@%s$%u", n->as.var_decl.name, n->as.var_decl.id);
             break;
         default:
@@ -399,7 +399,7 @@ static bool is_expression(const AstNode *n)
     }
 }
 
-static void gen_pop_params(const AstNode *p)
+static void gen_pop_params(const AstNode *p) //vybera predane argumenty zo zasobniku do lokalnych premennych
 {
     if (!p)
         return;
@@ -409,7 +409,7 @@ static void gen_pop_params(const AstNode *p)
 
 static void gen_body(const AstNode *n) //telo vetyy if, while, atd..
 {
-    if (n && n->kind == AST_BLOCK) 
+    if (n && n->kind == AST_BLOCK)
     {
         for (const AstNode *s = n->as.block.statements; s; s = s->next)
             gen_stmt(s);
@@ -471,7 +471,7 @@ static void gen_stmt(const AstNode *s)
         const AstNode *v = s->as.return_stmt.value;
         if (current_state.func_ret == AST_TYPE_UNIT) 
         {
-            // hodnota sa vyhodnoti, ale funkcia typu Unit vrati ()
+            //hodnota sa vyhodnoti, ale funkcia typu Unit vrati ()
             if (v) {
                 gen_expr(v);
                 emit("POPS " TRASH);
@@ -505,7 +505,7 @@ static void gen_stmt(const AstNode *s)
     }
 }
 
-static void gen_fn_body(const AstNode *n)
+static void gen_fn_body(const AstNode *n) //prechadza telo funkcie a vytvara po jednom prikazy
 {
     const AstNode *last  = n;
     if (n && (n->kind == AST_BLOCK))
@@ -562,9 +562,9 @@ int generate(AstNode *program,  SymTable st, FILE *outs)
     if (!main_fn) 
         return 99;
     
-    emit(".IFJcode26");
-    emit("DEFVAR " TRASH);
-    emit("DEFVAR " T1);
+    emit(".IFJcode26"); //hlavicka
+    emit("DEFVAR " TRASH); //pomocna premena pre nepotrebne hodnoty
+    emit("DEFVAR " T1); //pomocne premene pre rozne veci
     emit("DEFVAR " T2);
     emit("DEFVAR " T3);
     emit("CALL $f$%s", main_fn->as.function.name);
@@ -574,7 +574,7 @@ int generate(AstNode *program,  SymTable st, FILE *outs)
     for (const AstNode *f = program->as.program.functions; f && ! current_state.error; f = f->next)
         gen_function(f);
 
-    if (current_state.substr)
+    if (current_state.substr) //ked sa vyskytne substr v programe, prida sa funkcia do programu
         gen_substr_function();
     
     if (fflush(outs) != 0 || ferror(outs))
