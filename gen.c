@@ -1,5 +1,5 @@
 #include "gen.h"
-#include <stdbool.h>
+
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
@@ -31,6 +31,88 @@ static unsigned new_label()
 static void gen_expr_as(const AstNode *as, const AstType type);
 static void gen_stmt(const AstNode *as);
 
+static void gen_ord()
+{
+    unsigned l = new_label();
+    emit("POPS " T2); // index
+    emit("POPS " T1); // retazec
+    emit("LT " T3 " " T2 " int@0");
+    emit("JUMPIFEQ $ord$%u$bad " T3 " bool@true", l);
+    emit("STRLEN " T3 " " T1);
+    emit("LT " T3 " " T2 " " T3);
+    emit("JUMPIFEQ $ord$%u$bad " T3 " bool@false", l);
+    emit("STRI2INT " T1 " " T1 " " T2);
+    emit("PUSHS " T1);
+    emit("JUMP $ord$%u$end", l);
+    emit("LABEL $ord$%u$bad", l);
+    emit("PUSHS int@-1");
+    emit("LABEL $ord$%u$end", l);
+}
+
+//READ s nahradnou hodnotou pri chybe/EOF (READ vtedy vracia nil)
+static void gen_read(const char *type, const char *fallback)
+{
+    unsigned l = new_label();
+    emit("READ " T1 " %s", type);
+    emit("JUMPIFNEQ $read$%u " T1 " nil@nil", l);
+    emit("MOVE " T1 " %s", fallback);
+    emit("LABEL $read$%u", l);
+    emit("PUSHS " T1);
+}
+
+static void gen_builtin(const char* name, const AstNode *arg)
+{
+    //typ prveho argumentu (pre print a toStr s parametrom Any)
+    AstType at = arg ? arg->inferred_type : AST_TYPE_UNKNOWN;
+ 
+    if (strcmp(name, "print") == 0) 
+    {
+        emit("POPS " T1);
+        emit(at == AST_TYPE_UNIT ? "WRITE string@()" : "WRITE " T1);
+        emit("PUSHS nil@nil");
+    } else if (strcmp(name, "readLine") == 0) 
+    {
+        gen_read("string", "string@");
+    } else if (strcmp(name, "readInt") == 0) 
+    {
+        gen_read("int", "int@0");
+    } else if (strcmp(name, "readDouble") == 0) 
+    {
+        gen_read("float", "float@0x0p+0");
+    } else if (strcmp(name, "toStr") == 0) 
+    {
+        if (at == AST_TYPE_INT) 
+        {
+            emit("INT2STRS");
+        } else if (at == AST_TYPE_DOUBLE) 
+        {
+            emit("FLOAT2STRS"); // %.2f
+        } else if (at == AST_TYPE_UNIT) 
+        {
+            emit("POPS " TRASH);
+            emit("PUSHS string@()");
+        } // String ostane, ako je
+    } else if (strcmp(name, "toInt") == 0) 
+    {
+        emit("FLOAT2INTS");
+    } else if (strcmp(name, "strLength") == 0) 
+    {
+        emit("POPS " T1);
+        emit("STRLEN " T1 " " T1);
+        emit("PUSHS " T1);
+    } else if (strcmp(name, "ord") == 0) 
+    {
+        gen_ord();
+    } else if (strcmp(name, "chr") == 0) 
+    {
+        emit("INT2CHARS");
+    } else if (strcmp(name, "subStr") == 0) 
+    {
+        //emit("CALL $builtin$subStr");
+    } else {
+        current_state.error = true;
+    }
+}
 
 static void emit( const char *fmt, ...)
 {
@@ -181,7 +263,7 @@ static void gen_call(const AstNode *call)
         gen_expr_as(a, i < fn->param_count ? fn->param_types[i] : AST_TYPE_UNKNOWN);
  
     if (fn->is_builtin)
-        emit("# genbuiltin");
+        gen_builtin(name, call->as.call.args);
     else
         emit("CALL $f$%s", name);
 }
