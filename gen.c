@@ -30,6 +30,8 @@ static void emit( const char *fmt, ...)
     fputc(current_state.out, '\n');
 }
 
+static bool is_numeric(AstType t) { return t == AST_TYPE_INT || t == AST_TYPE_DOUBLE; }
+
 static void gen_binary(AstNode *expr)
 {
     const AstNode *left = expr->as.binary.left;
@@ -37,19 +39,22 @@ static void gen_binary(AstNode *expr)
     AstType left_t = left->inferred_type;
     AstType right_t = right->inferred_type;
 
-    gen_expr_as(left, left_t);
-    gen_expr_as(right, right_t);
+    //spoločný typ, prevedie implicitnú konverziu int -> double, inak je typ určený podľa ľavého typu
+    AstType ot = (is_numeric(left_t) && is_numeric(right_t) && left_t != right_t) ? AST_TYPE_DOUBLE : left_t;
+    gen_expr_as(left, ot);
+    gen_expr_as(right, ot);
 
     switch (expr->as.binary.op)
     {
         case TOKEN_PLUS:
-            if (left_t == AST_TYPE_STRING)
+            if (ot == AST_TYPE_STRING)
             {
                 emit("POPS " T2);
                 emit("POPS " T1);
                 emit("CONCAT " T1 " " T1 " " T2);
                 emit("PUSHS " T1);
-            } else {
+            } else 
+            {
                 emit("ADDS");
             }
             break;
@@ -60,7 +65,7 @@ static void gen_binary(AstNode *expr)
         case TOKEN_LESS:    emit("LTS"); break;
         case TOKEN_GREATER: emit("GTS"); break;
         case TOKEN_EQUAL:   emit("EQS"); break;
-        
+
         case TOKEN_LESS_EQUAL:    emit("GTS"); emit("NOTS"); break;
         case TOKEN_GREATER_EQUAL: emit("LTS"); emit("NOTS"); break;
         case TOKEN_NOT_EQUAL:     emit("EQS"); emit("NOTS"); break;
@@ -90,9 +95,11 @@ static void gen_expr(const AstNode *expr)
         case AST_BINARY:
             gen_binary(expr);
         case AST_IDENTIFIER:
-            gen_identifier();
+            //gen_identifier();
+            emit("# identifier");
         case AST_CALL:
-            gen_call();
+            //gen_call();
+            emit("# call");
         default:
             current_state.error = true;
             break;
