@@ -2,7 +2,24 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Inicializácia prázdnej tabuľky symbolov
+// pomocna fn na kopirovanie
+static char *copy_string(const char *src)
+{
+  if (!src)
+  {
+    return NULL;
+  }
+  size_t len = strlen(src) + 1;
+  char *dst = malloc(len);
+  if (!dst)
+  {
+    return NULL;
+  }
+  memcpy(dst, src, len);
+  return dst;
+}
+
+// inicializacia prazdnej tabulky symbolov
 SymTable symtable_init(void)
 {
   return NULL;
@@ -61,6 +78,11 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
   // 1. prazdne miesto -> vytvorime novy uzol
   if (node == NULL)
   {
+    if (!item.key)
+    {
+      *success = false;
+      return NULL;
+    }
     struct bst_node *new_node = malloc(sizeof(struct bst_node));
     if (new_node == NULL)
     {
@@ -71,8 +93,9 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
 
     // skopirujeme data struktury
     new_node->data = item;
+
     // duplikujeme kluc
-    new_node->data.key = strdup(item.key);
+    new_node->data.key = copy_string(item.key);
     if (new_node->data.key == NULL)
     {
       // kopirovanie nepreslo
@@ -95,11 +118,9 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
   if (cmp < 0)
   {
     // vkladanie do lava
-    bool sub_success = true;
-    struct bst_node *res = bst_insert(node->left, item, &sub_success);
-    if (!sub_success)
+    struct bst_node *res = bst_insert(node->left, item, success);
+    if (!*success)
     {
-      *success = false;
       return node; // povodny uzol nezmeneny
     }
     node->left = res;
@@ -108,11 +129,9 @@ static struct bst_node *bst_insert(struct bst_node *node, SymTableItem item, boo
   else if (cmp > 0)
   {
     // vkladanie do prava
-    bool sub_success = true;
-    struct bst_node *res = bst_insert(node->right, item, &sub_success);
-    if (!sub_success)
+    struct bst_node *res = bst_insert(node->right, item, success);
+    if (!*success)
     {
-      *success = false;
       return node; // povodny uzol nezmeneny
     }
     node->right = res;
@@ -168,13 +187,14 @@ void symtable_free(SymTable table)
   symtable_free(table->left);
   symtable_free(table->right);
   free(table->data.key);
+  free(table->data.param_types);
   free(table);
 }
 
 // vyhladavanie v avl strome
 SymTableItem *symtable_search(SymTable table, const char *key)
 {
-  if (table == NULL)
+  if (table == NULL || key == NULL)
   {
     return NULL;
   }
@@ -200,6 +220,10 @@ SymTableItem *symtable_search(SymTable table, const char *key)
 
 bool symtable_insert(SymTable *table, SymTableItem item)
 {
+  if (table == NULL)
+  {
+    return false;
+  }
   bool success = false;
   *table = bst_insert(*table, item, &success);
   return success;
