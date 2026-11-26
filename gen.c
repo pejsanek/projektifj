@@ -74,7 +74,45 @@ static void gen_substr_function()
 {
     static const char *const code[] = 
     {
-        "# builtin substr, dopisat" 
+        "",
+        "# vstavana funkcia subStr(s, start, end)",
+        "LABEL $builtin$subStr",
+        "CREATEFRAME",
+        "PUSHFRAME",
+        "DEFVAR LF@s",
+        "DEFVAR LF@start",
+        "DEFVAR LF@end",
+        "DEFVAR LF@len",
+        "DEFVAR LF@cond",
+        "DEFVAR LF@res",
+        "DEFVAR LF@ch",
+        "POPS LF@end", // posledny argument je na vrchu
+        "POPS LF@start",
+        "POPS LF@s",
+        "STRLEN LF@len LF@s",
+        "LT LF@cond LF@start int@0", //start < 0
+        "JUMPIFEQ $builtin$subStr$err LF@cond bool@true",
+        "LT LF@cond LF@end int@0", // end < 0
+        "JUMPIFEQ $builtin$subStr$err LF@cond bool@true",
+        "GT LF@cond LF@start LF@end", //start > end
+        "JUMPIFEQ $builtin$subStr$err LF@cond bool@true",
+        "LT LF@cond LF@start LF@len", // start >= strLength
+        "JUMPIFEQ $builtin$subStr$err LF@cond bool@false",
+        "GT LF@cond LF@end LF@len", //end > strLength
+        "JUMPIFEQ $builtin$subStr$err LF@cond bool@true",
+        "MOVE LF@res string@",
+        "LABEL $builtin$subStr$loop",
+        "JUMPIFEQ $builtin$subStr$done LF@start LF@end",
+        "GETCHAR LF@ch LF@s LF@start",
+        "CONCAT LF@res LF@res LF@ch",
+        "ADD LF@start LF@start int@1",
+        "JUMP $builtin$subStr$loop",
+        "LABEL $builtin$subStr$done",
+        "PUSHS LF@res",
+        "POPFRAME",
+        "RETURN",
+        "LABEL $builtin$subStr$err",
+        "EXIT int@40",
     };
     for (size_t i = 0; i < sizeof code / sizeof code[0]; i++)
         emit("%s", code[i]);
@@ -487,7 +525,7 @@ static void gen_fn_body(const AstNode *n)
     }   
 }
 
-static void gen_function(AstNode *fn)
+static void gen_function(const AstNode *fn)
 {
     emit("");
     emit("# def %s", fn->as.function.name);
