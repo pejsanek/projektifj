@@ -64,6 +64,7 @@ struct AstNode {
         struct {
             char *name;
             AstType type;       /* typ parametra */
+            unsigned int id;
         } parameter;
 
         struct {
@@ -76,11 +77,13 @@ struct AstNode {
             bool has_type;
             AstType declared_type;
             AstNode *initializer;/* vyraz alebo volanie funkcie */
+            unsigned int id;
         } var_decl;
 
         struct {
             char *name;
             AstNode *value;      /* vyraz alebo volanie funkcie */
+            AstNode *decl;
         } assign;
 
         struct {
@@ -109,6 +112,7 @@ struct AstNode {
 
         struct {
             char *name;
+            AstNode *decl;
         } identifier;
 
         struct {

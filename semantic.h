@@ -32,6 +32,7 @@ typedef struct
   bool has_explicit_ret;    // ci ma explicitny navratovy typ
   bool has_return_stmt;     // ci sa objavil return v aktualnej funkcii
   bool has_main;            // ci program obsahuje @main
+  unsigned int var_counter;
 } SemanticContext;
 
 SemanticResult semantic_init(SemanticContext *cntxt);
