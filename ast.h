@@ -1,15 +1,16 @@
 #ifndef AST_H
 #define AST_H
 
+#include "token.h"
 #include <stdbool.h>
 #include <stddef.h>
-#include "token.h"
 
 // AST strom pre zakladny jazyk IFJ26.
 
 typedef struct AstNode AstNode;
 
-typedef enum {
+typedef enum
+{
     AST_PROGRAM,
     AST_FUNCTION,
     AST_PARAMETER,
@@ -27,7 +28,8 @@ typedef enum {
     AST_BINARY
 } AstKind;
 
-typedef enum {
+typedef enum
+{
     AST_TYPE_UNKNOWN, /* typ este nepozname */
     AST_TYPE_INT,
     AST_TYPE_DOUBLE,
@@ -36,97 +38,114 @@ typedef enum {
     AST_TYPE_BOOLEAN /* vysledok porovnavania */
 } AstType;
 
-typedef struct {
+typedef struct
+{
     unsigned int line;
     unsigned int column;
 } AstLocation;
 
-struct AstNode {
+struct AstNode
+{
     AstKind kind;
     AstLocation location;
     AstType inferred_type; /* typ doplni semantika */
     AstNode *next;         /* dalsi uzol v zozname */
 
     union {
-        struct {
+        struct
+        {
             AstNode *functions; /* zoznam funkcii */
         } program;
 
-        struct {
+        struct
+        {
             char *name;
             bool is_main;
-            AstNode *params;    /* zoznam parametrov */
-            AstType return_type;/* neznamy, ak nebol uvedeny */
+            AstNode *params;     /* zoznam parametrov */
+            AstType return_type; /* neznamy, ak nebol uvedeny */
             bool has_return_type;
-            AstNode *body;      /* blok alebo jeden vyraz ci volanie */
+            AstNode *body; /* blok alebo jeden vyraz ci volanie */
         } function;
 
-        struct {
+        struct
+        {
             char *name;
-            AstType type;       /* typ parametra */
+            AstType type; /* typ parametra */
             unsigned int id;
         } parameter;
 
-        struct {
+        struct
+        {
             AstNode *statements; /* zoznam prikazov */
         } block;
 
-        struct {
+        struct
+        {
             char *name;
-            bool is_mutable;     /* true = var, false = val */
+            bool is_mutable; /* true = var, false = val */
             bool has_type;
             AstType declared_type;
-            AstNode *initializer;/* vyraz alebo volanie funkcie */
+            AstNode *initializer; /* vyraz alebo volanie funkcie */
             unsigned int id;
         } var_decl;
 
-        struct {
+        struct
+        {
             char *name;
-            AstNode *value;      /* vyraz alebo volanie funkcie */
+            AstNode *value; /* vyraz alebo volanie funkcie */
             AstNode *decl;
         } assign;
 
-        struct {
+        struct
+        {
             AstNode *condition;
             AstNode *then_block; /* blok prikazov */
             AstNode *else_block; /* blok else je povinny */
         } if_stmt;
 
-        struct {
+        struct
+        {
             AstNode *condition;
-            AstNode *body;       /* blok prikazov */
+            AstNode *body; /* blok prikazov */
         } while_stmt;
 
-        struct {
-            AstNode *value;      /* NULL pri return bez hodnoty */
+        struct
+        {
+            AstNode *value; /* NULL pri return bez hodnoty */
         } return_stmt;
 
-        struct {
+        struct
+        {
             AstNode *expression; /* vyraz alebo volanie funkcie */
         } expr_stmt;
 
-        struct {
+        struct
+        {
             char *name;
-            AstNode *args;       /* argumenty, zatial len termy */
+            AstNode *args; /* argumenty, zatial len termy */
         } call;
 
-        struct {
+        struct
+        {
             char *name;
             AstNode *decl;
         } identifier;
 
-        struct {
+        struct
+        {
             TokenType token_type; /* typ literalu */
             char *text;           /* text literalu ulozeny v AST */
         } literal;
 
-        struct {
-            TokenType op;        /* napr. minus */
+        struct
+        {
+            TokenType op; /* napr. minus */
             AstNode *operand;
         } unary;
 
-        struct {
-            TokenType op;        /* napr. plus alebo mensie ako */
+        struct
+        {
+            TokenType op; /* napr. plus alebo mensie ako */
             AstNode *left;
             AstNode *right;
         } binary;
@@ -137,4 +156,4 @@ AstNode *ast_new(AstKind kind, unsigned int line, unsigned int column);
 char *ast_copy_string(const char *source);
 void ast_free(AstNode *node);
 
-#endif 
+#endif

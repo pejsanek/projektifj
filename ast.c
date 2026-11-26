@@ -47,11 +47,13 @@ char *ast_copy_string(const char *source)
 // Uvolnenie uzla, jeho deti a dalsich uzlov
 void ast_free(AstNode *node)
 {
-    if (node == NULL) {
+    if (node == NULL)
+    {
         return;
     }
 
-    switch (node->kind) {
+    switch (node->kind)
+    {
     case AST_PROGRAM:
         ast_free(node->as.program.functions);
         break;

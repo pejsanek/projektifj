@@ -1,8 +1,8 @@
 #include "gen.h"
 
 #include <stdarg.h>
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define T1 "GF@$t1"
 #define T2 "GF@$t2"
@@ -28,11 +28,11 @@ static unsigned new_label()
     return ++(current_state.next_label);
 }
 
-//tieto deklaracie umoznuju funkciam sa volat navzajom
+// tieto deklaracie umoznuju funkciam sa volat navzajom
 static void gen_expr_as(const AstNode *as, const AstType type);
 static void gen_stmt(const AstNode *as);
 
-static void emit( const char *fmt, ...)
+static void emit(const char *fmt, ...)
 {
     va_list al;
     va_start(al, fmt);
@@ -59,7 +59,7 @@ static void gen_ord()
     emit("LABEL $ord$%u$end", l);
 }
 
-//READ s nahradnou hodnotou pri chybe/EOF (READ vtedy vracia nil)
+// READ s nahradnou hodnotou pri chybe/EOF (READ vtedy vracia nil)
 static void gen_read(const char *type, const char *fallback)
 {
     unsigned l = new_label();
@@ -72,8 +72,7 @@ static void gen_read(const char *type, const char *fallback)
 
 static void gen_substr_function()
 {
-    static const char *const code[] = 
-    {
+    static const char *const code[] = {
         "",
         "# vstavana funkcia subStr(s, start, end)",
         "LABEL $builtin$subStr",
@@ -90,15 +89,15 @@ static void gen_substr_function()
         "POPS LF@start",
         "POPS LF@s",
         "STRLEN LF@len LF@s",
-        "LT LF@cond LF@start int@0", //start < 0
+        "LT LF@cond LF@start int@0", // start < 0
         "JUMPIFEQ $builtin$subStr$err LF@cond bool@true",
         "LT LF@cond LF@end int@0", // end < 0
         "JUMPIFEQ $builtin$subStr$err LF@cond bool@true",
-        "GT LF@cond LF@start LF@end", //start > end
+        "GT LF@cond LF@start LF@end", // start > end
         "JUMPIFEQ $builtin$subStr$err LF@cond bool@true",
         "LT LF@cond LF@start LF@len", // start >= strLength
         "JUMPIFEQ $builtin$subStr$err LF@cond bool@false",
-        "GT LF@cond LF@end LF@len", //end > strLength
+        "GT LF@cond LF@end LF@len", // end > strLength
         "JUMPIFEQ $builtin$subStr$err LF@cond bool@true",
         "MOVE LF@res string@",
         "LABEL $builtin$subStr$loop",
@@ -118,63 +117,78 @@ static void gen_substr_function()
         emit("%s", code[i]);
 }
 
-
-static void gen_builtin(const char* name, const AstNode *arg)
+static void gen_builtin(const char *name, const AstNode *arg)
 {
-    //typ prveho argumentu (pre print a toStr s parametrom Any)
+    // typ prveho argumentu (pre print a toStr s parametrom Any)
     AstType at = arg ? arg->inferred_type : AST_TYPE_UNKNOWN;
- 
-    if (strcmp(name, "print") == 0) 
+
+    if (strcmp(name, "print") == 0)
     {
         emit("POPS " T1);
         emit(at == AST_TYPE_UNIT ? "WRITE string@()" : "WRITE " T1);
         emit("PUSHS nil@nil");
-    } else if (strcmp(name, "readLine") == 0) 
+    }
+    else if (strcmp(name, "readLine") == 0)
     {
         gen_read("string", "string@");
-    } else if (strcmp(name, "readInt") == 0) 
+    }
+    else if (strcmp(name, "readInt") == 0)
     {
         gen_read("int", "int@0");
-    } else if (strcmp(name, "readDouble") == 0) 
+    }
+    else if (strcmp(name, "readDouble") == 0)
     {
         gen_read("float", "float@0x0p+0");
-    } else if (strcmp(name, "toStr") == 0) 
+    }
+    else if (strcmp(name, "toStr") == 0)
     {
-        if (at == AST_TYPE_INT) 
+        if (at == AST_TYPE_INT)
         {
             emit("INT2STRS");
-        } else if (at == AST_TYPE_DOUBLE) 
+        }
+        else if (at == AST_TYPE_DOUBLE)
         {
             emit("FLOAT2STRS"); // %.2f
-        } else if (at == AST_TYPE_UNIT) 
+        }
+        else if (at == AST_TYPE_UNIT)
         {
             emit("POPS " TRASH);
             emit("PUSHS string@()");
         } // String ostane, ako je
-    } else if (strcmp(name, "toInt") == 0) 
+    }
+    else if (strcmp(name, "toInt") == 0)
     {
         emit("FLOAT2INTS");
-    } else if (strcmp(name, "strLength") == 0) 
+    }
+    else if (strcmp(name, "strLength") == 0)
     {
         emit("POPS " T1);
         emit("STRLEN " T1 " " T1);
         emit("PUSHS " T1);
-    } else if (strcmp(name, "ord") == 0) 
+    }
+    else if (strcmp(name, "ord") == 0)
     {
         gen_ord();
-    } else if (strcmp(name, "chr") == 0) 
+    }
+    else if (strcmp(name, "chr") == 0)
     {
         emit("INT2CHARS");
-    } else if (strcmp(name, "subStr") == 0) 
+    }
+    else if (strcmp(name, "subStr") == 0)
     {
         current_state.substr = true;
         emit("CALL $builtin$subStr");
-    } else {
+    }
+    else
+    {
         current_state.error = true;
     }
 }
 
-static bool is_numeric(AstType t) { return t == AST_TYPE_INT || t == AST_TYPE_DOUBLE; }
+static bool is_numeric(AstType t)
+{
+    return t == AST_TYPE_INT || t == AST_TYPE_DOUBLE;
+}
 
 static void gen_binary(const AstNode *expr)
 {
@@ -183,40 +197,62 @@ static void gen_binary(const AstNode *expr)
     AstType left_t = left->inferred_type;
     AstType right_t = right->inferred_type;
 
-    //spoločný typ, prevedie implicitnú konverziu int -> double, inak je typ určený podľa ľavého typu
+    // spoločný typ, prevedie implicitnú konverziu int -> double, inak je typ určený podľa ľavého typu
     AstType ot = (is_numeric(left_t) && is_numeric(right_t) && left_t != right_t) ? AST_TYPE_DOUBLE : left_t;
     gen_expr_as(left, ot);
     gen_expr_as(right, ot);
 
     switch (expr->as.binary.op)
     {
-        case TOKEN_PLUS:
-            if (ot == AST_TYPE_STRING)
-            {
-                emit("POPS " T2);
-                emit("POPS " T1);
-                emit("CONCAT " T1 " " T1 " " T2);
-                emit("PUSHS " T1);
-            } else 
-            {
-                emit("ADDS");
-            }
-            break;
-        case TOKEN_MINUS: emit("SUBS"); break;
-        case TOKEN_MULTIPLY: emit("MULS"); break;
-        case TOKEN_DIVIDE: emit(ot == AST_TYPE_INT ? "IDIVS" : "DIVS"); break;
-        
-        case TOKEN_LESS:    emit("LTS"); break;
-        case TOKEN_GREATER: emit("GTS"); break;
-        case TOKEN_EQUAL:   emit("EQS"); break;
+    case TOKEN_PLUS:
+        if (ot == AST_TYPE_STRING)
+        {
+            emit("POPS " T2);
+            emit("POPS " T1);
+            emit("CONCAT " T1 " " T1 " " T2);
+            emit("PUSHS " T1);
+        }
+        else
+        {
+            emit("ADDS");
+        }
+        break;
+    case TOKEN_MINUS:
+        emit("SUBS");
+        break;
+    case TOKEN_MULTIPLY:
+        emit("MULS");
+        break;
+    case TOKEN_DIVIDE:
+        emit(ot == AST_TYPE_INT ? "IDIVS" : "DIVS");
+        break;
 
-        case TOKEN_LESS_EQUAL:    emit("GTS"); emit("NOTS"); break;
-        case TOKEN_GREATER_EQUAL: emit("LTS"); emit("NOTS"); break;
-        case TOKEN_NOT_EQUAL:     emit("EQS"); emit("NOTS"); break;
-        
-        default:
-            current_state.error = true;
-            break;
+    case TOKEN_LESS:
+        emit("LTS");
+        break;
+    case TOKEN_GREATER:
+        emit("GTS");
+        break;
+    case TOKEN_EQUAL:
+        emit("EQS");
+        break;
+
+    case TOKEN_LESS_EQUAL:
+        emit("GTS");
+        emit("NOTS");
+        break;
+    case TOKEN_GREATER_EQUAL:
+        emit("LTS");
+        emit("NOTS");
+        break;
+    case TOKEN_NOT_EQUAL:
+        emit("EQS");
+        emit("NOTS");
+        break;
+
+    default:
+        current_state.error = true;
+        break;
     }
 }
 
@@ -242,12 +278,13 @@ static void put_int_literal(FILE *f, const char *text)
         if (*p != '_')
             fputc(*p, f);
 }
- 
+
 static void put_double_literal(const char *text)
 {
     size_t n = strlen(text);
     char *tmp = malloc(n + 1);
-    if (!tmp) {
+    if (!tmp)
+    {
         current_state.error = true;
         return;
     }
@@ -263,56 +300,66 @@ static void put_double_literal(const char *text)
 static void gen_literal(const AstNode *lit)
 {
     const char *text = lit->as.literal.text ? lit->as.literal.text : "";
- 
+
     fputs("PUSHS ", current_state.out);
-    switch (lit->as.literal.token_type) 
+    switch (lit->as.literal.token_type)
     {
-        case TOKEN_INT_LITERAL: put_int_literal(current_state.out, text); break;
-        case TOKEN_DOUBLE_LITERAL: put_double_literal(text); break;
-        case TOKEN_STRING_LITERAL: put_string_literal(current_state.out, text); break;
-        case TOKEN_MULTILINE_STRING_LITERAL: put_string_literal(current_state.out, text); break;
-        case TOKEN_LPAREN:
-        case TOKEN_RPAREN:
-        case TOKEN_KW_UNIT: fputs("nil@nil", current_state.out); break;
-        default:
-            current_state.error = true;
-            break;
+    case TOKEN_INT_LITERAL:
+        put_int_literal(current_state.out, text);
+        break;
+    case TOKEN_DOUBLE_LITERAL:
+        put_double_literal(text);
+        break;
+    case TOKEN_STRING_LITERAL:
+        put_string_literal(current_state.out, text);
+        break;
+    case TOKEN_MULTILINE_STRING_LITERAL:
+        put_string_literal(current_state.out, text);
+        break;
+    case TOKEN_LPAREN:
+    case TOKEN_RPAREN:
+    case TOKEN_KW_UNIT:
+        fputs("nil@nil", current_state.out);
+        break;
+    default:
+        current_state.error = true;
+        break;
     }
     fputc('\n', current_state.out);
 }
 
-typedef struct 
+typedef struct
 {
     const char *name;
-    unsigned id; //id sluzi proti konfilktu nazvom
+    unsigned id; // id sluzi proti konfilktu nazvom
 } Var;
 
-static Var var_of(const AstNode *decl)// meno, id premenej
+static Var var_of(const AstNode *decl) // meno, id premenej
 {
     if (decl && decl->kind == AST_VAR_DECL)
-        return (Var){ decl->as.var_decl.name, decl->as.var_decl.id };
+        return (Var){decl->as.var_decl.name, decl->as.var_decl.id};
     if (decl && decl->kind == AST_PARAMETER)
-        return (Var){ decl->as.parameter.name, decl->as.parameter.id };
-    
+        return (Var){decl->as.parameter.name, decl->as.parameter.id};
+
     current_state.error = true;
-    return (Var){ "$invalid", 0 };
+    return (Var){"$invalid", 0};
 }
 
 static void gen_call(const AstNode *call)
 {
     const char *name = call->as.call.name;
     const SymTableItem *fn = symtable_search(current_state.table, name);
-    if (!fn || !fn->is_function) 
+    if (!fn || !fn->is_function)
     {
         current_state.error = true;
         return;
     }
- 
-    //argumenty zlava doprava, s konverziou na typ parametra (Any = AST_TYPE_UNKNOWN sa neprevadza).
+
+    // argumenty zlava doprava, s konverziou na typ parametra (Any = AST_TYPE_UNKNOWN sa neprevadza).
     size_t i = 0;
     for (const AstNode *a = call->as.call.args; a; a = a->next, i++)
         gen_expr_as(a, i < fn->param_count ? fn->param_types[i] : AST_TYPE_UNKNOWN);
- 
+
     if (fn->is_builtin)
         gen_builtin(name, call->as.call.args);
     else
@@ -329,77 +376,81 @@ static void gen_expr(const AstNode *expr)
 
     switch (expr->kind)
     {
-        case AST_LITERAL:
-            gen_literal(expr);
-            break;
-        case AST_UNARY: //záporné čísla
-            gen_expr(expr->as.unary.operand);
-            emit(expr->inferred_type == AST_TYPE_DOUBLE ? "PUSHS float@-0x1p+0" : "PUSHS int@-1");
-            emit("MULS");
-            break;
-        case AST_BINARY:
-            gen_binary(expr);
-            break;
-        case AST_IDENTIFIER:
-        {
-            Var v = var_of(expr->as.identifier.decl);
-            emit("PUSHS LF@%s$%u", v.name, v.id);
-            break;
-        }
-        case AST_CALL:
-            gen_call(expr);
-            break;
-        default:
-            current_state.error = true;
-            break;
+    case AST_LITERAL:
+        gen_literal(expr);
+        break;
+    case AST_UNARY: // záporné čísla
+        gen_expr(expr->as.unary.operand);
+        emit(expr->inferred_type == AST_TYPE_DOUBLE ? "PUSHS float@-0x1p+0" : "PUSHS int@-1");
+        emit("MULS");
+        break;
+    case AST_BINARY:
+        gen_binary(expr);
+        break;
+    case AST_IDENTIFIER: {
+        Var v = var_of(expr->as.identifier.decl);
+        emit("PUSHS LF@%s$%u", v.name, v.id);
+        break;
+    }
+    case AST_CALL:
+        gen_call(expr);
+        break;
+    default:
+        current_state.error = true;
+        break;
     }
 }
 
-static void gen_expr_as(const AstNode *e, const AstType type) //implicitna konverzia int to float
+static void gen_expr_as(const AstNode *e, const AstType type) // implicitna konverzia int to float
 {
     gen_expr(e);
     if (e && type == AST_TYPE_DOUBLE && e->inferred_type == AST_TYPE_INT)
         emit("INT2FLOATS");
 }
 
-static void gen_defvars(const AstNode *n) //premenne pre podbloky
+static void gen_defvars(const AstNode *n) // premenne pre podbloky
 {
-    if (!n) return;
+    if (!n)
+        return;
 
-    switch (n->kind) //rekurziou prechadzame podbloky dokym sa nedostaneme k samotnym deklaraciam
+    switch (n->kind) // rekurziou prechadzame podbloky dokym sa nedostaneme k samotnym deklaraciam
     {
-        case AST_BLOCK:
-            for (AstNode *s = n->as.block.statements; s ; s = s->next)
-                gen_defvars(s);
-            break;
-        case AST_IF:
-            gen_defvars(n->as.if_stmt.then_block);
-            gen_defvars(n->as.if_stmt.else_block);
-            break;
-        case AST_WHILE:
-            gen_defvars(n->as.while_stmt.body);
-            break;
-        case AST_VAR_DECL: //samotna deklaracia premennych
-            emit("DEFVAR LF@%s$%u", n->as.var_decl.name, n->as.var_decl.id);
-            break;
-        default:
-            break;
+    case AST_BLOCK:
+        for (AstNode *s = n->as.block.statements; s; s = s->next)
+            gen_defvars(s);
+        break;
+    case AST_IF:
+        gen_defvars(n->as.if_stmt.then_block);
+        gen_defvars(n->as.if_stmt.else_block);
+        break;
+    case AST_WHILE:
+        gen_defvars(n->as.while_stmt.body);
+        break;
+    case AST_VAR_DECL: // samotna deklaracia premennych
+        emit("DEFVAR LF@%s$%u", n->as.var_decl.name, n->as.var_decl.id);
+        break;
+    default:
+        break;
     }
 }
 
 static bool is_expression(const AstNode *n)
 {
-    switch (n->kind) 
+    switch (n->kind)
     {
-        case AST_EXPR_STMT: case AST_CALL: case AST_IDENTIFIER:
-        case AST_LITERAL: case AST_UNARY: case AST_BINARY:
-            return true;
-        default:
-            return false;
+    case AST_EXPR_STMT:
+    case AST_CALL:
+    case AST_IDENTIFIER:
+    case AST_LITERAL:
+    case AST_UNARY:
+    case AST_BINARY:
+        return true;
+    default:
+        return false;
     }
 }
 
-static void gen_pop_params(const AstNode *p) //vybera predane argumenty zo zasobniku do lokalnych premennych
+static void gen_pop_params(const AstNode *p) // vybera predane argumenty zo zasobniku do lokalnych premennych
 {
     if (!p)
         return;
@@ -407,13 +458,14 @@ static void gen_pop_params(const AstNode *p) //vybera predane argumenty zo zasob
     emit("POPS LF@%s$%u", p->as.parameter.name, p->as.parameter.id);
 }
 
-static void gen_body(const AstNode *n) //telo vetyy if, while, atd..
+static void gen_body(const AstNode *n) // telo vetyy if, while, atd..
 {
     if (n && n->kind == AST_BLOCK)
     {
         for (const AstNode *s = n->as.block.statements; s; s = s->next)
             gen_stmt(s);
-    } else if (n) 
+    }
+    else if (n)
     {
         gen_stmt(n);
     }
@@ -421,26 +473,23 @@ static void gen_body(const AstNode *n) //telo vetyy if, while, atd..
 
 static void gen_stmt(const AstNode *s)
 {
-    switch (s->kind) 
+    switch (s->kind)
     {
-    case AST_VAR_DECL: 
-    {
+    case AST_VAR_DECL: {
         Var v = var_of(s);
         gen_expr_as(s->as.var_decl.initializer, s->inferred_type);
         emit("POPS LF@%s$%u", v.name, v.id);
         break;
     }
- 
-    case AST_ASSIGN: 
-    {
+
+    case AST_ASSIGN: {
         Var v = var_of(s->as.assign.decl);
         gen_expr_as(s->as.assign.value, s->inferred_type);
         emit("POPS LF@%s$%u", v.name, v.id);
         break;
     }
- 
-    case AST_IF: 
-    {
+
+    case AST_IF: {
         unsigned l = new_label();
         gen_expr(s->as.if_stmt.condition);
         emit("PUSHS bool@false");
@@ -452,9 +501,8 @@ static void gen_stmt(const AstNode *s)
         emit("LABEL $if$%u$end", l);
         break;
     }
- 
-    case AST_WHILE: 
-    {
+
+    case AST_WHILE: {
         unsigned l = new_label();
         emit("LABEL $while$%u$start", l);
         gen_expr(s->as.while_stmt.condition);
@@ -465,19 +513,20 @@ static void gen_stmt(const AstNode *s)
         emit("LABEL $while$%u$end", l);
         break;
     }
- 
-    case AST_RETURN: 
-    {
+
+    case AST_RETURN: {
         const AstNode *v = s->as.return_stmt.value;
-        if (current_state.func_ret == AST_TYPE_UNIT) 
+        if (current_state.func_ret == AST_TYPE_UNIT)
         {
-            //hodnota sa vyhodnoti, ale funkcia typu Unit vrati ()
-            if (v) {
+            // hodnota sa vyhodnoti, ale funkcia typu Unit vrati ()
+            if (v)
+            {
                 gen_expr(v);
                 emit("POPS " TRASH);
             }
             emit("PUSHS nil@nil");
-        } else 
+        }
+        else
         {
             gen_expr_as(v, current_state.func_ret);
         }
@@ -485,45 +534,47 @@ static void gen_stmt(const AstNode *s)
         emit("RETURN");
         break;
     }
- 
+
     case AST_EXPR_STMT:
-        if (s->as.expr_stmt.expression) 
+        if (s->as.expr_stmt.expression)
         {
             gen_expr(s->as.expr_stmt.expression);
             emit("POPS " TRASH);
         }
         break;
- 
+
     case AST_BLOCK:
         gen_body(s);
         break;
- 
-    default:  //vyraz/volanie priamo ako prikaz 
+
+    default: // vyraz/volanie priamo ako prikaz
         gen_expr(s);
         emit("POPS " TRASH);
         break;
     }
 }
 
-static void gen_fn_body(const AstNode *n) //prechadza telo funkcie a vytvara po jednom prikazy
+static void gen_fn_body(const AstNode *n) // prechadza telo funkcie a vytvara po jednom prikazy
 {
-    const AstNode *last  = n;
+    const AstNode *last = n;
     if (n && (n->kind == AST_BLOCK))
     {
-        for (last = n->as.block.statements ; last && last->next ; last = last->next)
+        for (last = n->as.block.statements; last && last->next; last = last->next)
             gen_stmt(last);
     }
-    //spracúvame všetky statementy vo funkcii okrem posledného, ten sa spracúva zvlášt pretože musí nechať návratovú hodnotu na zásobníku
-    if (last && current_state.func_ret != AST_TYPE_UNIT && is_expression(last)) 
+    // spracúvame všetky statementy vo funkcii okrem posledného, ten sa spracúva zvlášt pretože musí nechať návratovú
+    // hodnotu na zásobníku
+    if (last && current_state.func_ret != AST_TYPE_UNIT && is_expression(last))
     {
         const AstNode *e = last->kind == AST_EXPR_STMT ? last->as.expr_stmt.expression : last;
         gen_expr_as(e, current_state.func_ret);
-    } else 
+    }
+    else
     {
         if (last)
             gen_stmt(last);
         emit("PUSHS nil@nil");
-    }   
+    }
 }
 
 static void gen_function(const AstNode *fn)
@@ -543,40 +594,43 @@ static void gen_function(const AstNode *fn)
     gen_pop_params(fn->as.function.params);
     gen_fn_body(fn->as.function.body);
 
-    emit("POPFRAME");;
+    emit("POPFRAME");
+    ;
     emit("RETURN");
 }
 
-int generate(AstNode *program,  SymTable st, FILE *outs)
+int generate(AstNode *program, SymTable st, FILE *outs)
 {
-    if (!program || !outs) return 99;
-    if (program->kind != AST_PROGRAM) return 99;
+    if (!program || !outs)
+        return 99;
+    if (program->kind != AST_PROGRAM)
+        return 99;
 
     current_state.table = st;
     current_state.out = outs;
 
     const AstNode *main_fn = NULL;
     for (const AstNode *f = program->as.program.functions; f; f = f->next)
-        if (f->as.function.is_main) 
+        if (f->as.function.is_main)
             main_fn = f;
-    if (!main_fn) 
+    if (!main_fn)
         return 99;
-    
-    emit(".IFJcode26"); //hlavicka
-    emit("DEFVAR " TRASH); //pomocna premena pre nepotrebne hodnoty
-    emit("DEFVAR " T1); //pomocne premene pre rozne veci
+
+    emit(".IFJcode26");    // hlavicka
+    emit("DEFVAR " TRASH); // pomocna premena pre nepotrebne hodnoty
+    emit("DEFVAR " T1);    // pomocne premene pre rozne veci
     emit("DEFVAR " T2);
     emit("DEFVAR " T3);
     emit("CALL $f$%s", main_fn->as.function.name);
     emit("POPS " TRASH);
     emit("EXIT int@0");
 
-    for (const AstNode *f = program->as.program.functions; f && ! current_state.error; f = f->next)
+    for (const AstNode *f = program->as.program.functions; f && !current_state.error; f = f->next)
         gen_function(f);
 
-    if (current_state.substr) //ked sa vyskytne substr v programe, prida sa funkcia do programu
+    if (current_state.substr) // ked sa vyskytne substr v programe, prida sa funkcia do programu
         gen_substr_function();
-    
+
     if (fflush(outs) != 0 || ferror(outs))
         current_state.error = true;
 

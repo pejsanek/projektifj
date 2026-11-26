@@ -3,23 +3,24 @@
 
 #include <stddef.h>
 
-typedef enum {
+typedef enum
+{
 
-    //Special tokens
+    // Special tokens
     TOKEN_EOF,
     TOKEN_ERROR,
     TOKEN_NEWLINE,
     TOKEN_INDENT,
     TOKEN_DEDENT,
 
-    //Identifiers and literals
+    // Identifiers and literals
     TOKEN_IDENTIFIER,
     TOKEN_INT_LITERAL,
     TOKEN_DOUBLE_LITERAL,
     TOKEN_STRING_LITERAL,
     TOKEN_MULTILINE_STRING_LITERAL,
-    
-    //Keywords
+
+    // Keywords
     TOKEN_KW_DEF,
     TOKEN_KW_DO,
     TOKEN_KW_DOUBLE,
@@ -43,13 +44,13 @@ typedef enum {
     TOKEN_KW_MATCH,
     TOKEN_KW_TYPE,
 
-    //Operators
+    // Operators
     TOKEN_PLUS,
     TOKEN_MINUS,
     TOKEN_MULTIPLY,
     TOKEN_DIVIDE,
 
-    //Comparison ops.
+    // Comparison ops.
     TOKEN_ASSIGN,
     TOKEN_EQUAL,
     TOKEN_NOT_EQUAL,
@@ -58,11 +59,11 @@ typedef enum {
     TOKEN_GREATER,
     TOKEN_GREATER_EQUAL,
 
-    //Special ops.
+    // Special ops.
     TOKEN_ARROW,
     TOKEN_PIPE,
 
-    //Brackets
+    // Brackets
     TOKEN_LPAREN,
     TOKEN_RPAREN,
     TOKEN_COMMA,
@@ -73,7 +74,8 @@ typedef enum {
 
 } TokenType;
 
-typedef struct {
+typedef struct
+{
     TokenType type;
     char *lexeme;
     size_t length;

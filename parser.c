@@ -159,17 +159,13 @@ static bool parse_type(Parser *p, AstType *type)
     return p->error_code == PARSER_OK;
 }
 
- 
-
-
-
-
 static char *parse_builtin_qualified_name(Parser *p, char *name)
 {
     if (p->current.type != TOKEN_DOT)
         return name;
 
-    if (strcmp(name, "ifj26") != 0) {
+    if (strcmp(name, "ifj26") != 0)
+    {
         set_error(p, PARSER_SYNTAX_ERROR);
         free(name);
         return NULL;
@@ -182,11 +178,13 @@ static char *parse_builtin_qualified_name(Parser *p, char *name)
     if (!name)
         return NULL;
     parser_advance(p);
-    if (p->error_code != PARSER_OK) {
+    if (p->error_code != PARSER_OK)
+    {
         free(name);
         return NULL;
     }
-    if (p->current.type != TOKEN_LPAREN) {
+    if (p->current.type != TOKEN_LPAREN)
+    {
         free(name);
         set_error(p, PARSER_SYNTAX_ERROR);
         return NULL;
@@ -200,8 +198,7 @@ static char *parse_builtin_qualified_name(Parser *p, char *name)
  * Spracuje volanie funkcie po precitani jej nazvu.
  * Argumenty v zakladnom IFJ26 tvoria iba jednoduche termy.
  */
-static AstNode *parse_call_after_name(Parser *p, char *name,
-                                      unsigned int line, unsigned int column)
+static AstNode *parse_call_after_name(Parser *p, char *name, unsigned int line, unsigned int column)
 {
     AstNode *call = ast_new(AST_CALL, line, column);
     if (!call)
@@ -253,7 +250,6 @@ fail:
  * Spracuje hodnotu napravo od priradenia alebo pri return.
  * Rozlisuje volanie funkcie alebo cely vyraz pomocou Expression.
  */
- 
 
 static AstNode *parse_value(Parser *p)
 {
@@ -271,7 +267,8 @@ AstNode *parser_parse_identifier_term(Parser *p)
     if (!name)
         return NULL;
     parser_advance(p);
-    if (p->error_code != PARSER_OK) {
+    if (p->error_code != PARSER_OK)
+    {
         free(name);
         return NULL;
     }
@@ -281,7 +278,8 @@ AstNode *parser_parse_identifier_term(Parser *p)
     if (p->current.type == TOKEN_LPAREN)
         return parse_call_after_name(p, name, line, column);
     AstNode *node = ast_new(AST_IDENTIFIER, line, column);
-    if (!node) {
+    if (!node)
+    {
         free(name);
         set_error(p, PARSER_INTERNAL_ERROR);
         return NULL;
@@ -364,8 +362,8 @@ static AstNode *parse_return_statement(Parser *p)
     if (!node)
         return NULL;
     parser_advance(p);
-    if (p->current.type != TOKEN_NEWLINE && p->current.type != TOKEN_SEMICOLON &&
-        p->current.type != TOKEN_DEDENT && p->current.type != TOKEN_EOF)
+    if (p->current.type != TOKEN_NEWLINE && p->current.type != TOKEN_SEMICOLON && p->current.type != TOKEN_DEDENT &&
+        p->current.type != TOKEN_EOF)
     {
         node->as.return_stmt.value = parse_value(p);
         if (!node->as.return_stmt.value || !end_of_statement(p))
@@ -388,12 +386,10 @@ static AstNode *parse_if_statement(Parser *p)
         return NULL;
     parser_advance(p);
     node->as.if_stmt.condition = parse_value(p);
-    if (!node->as.if_stmt.condition || !parser_expect(p, TOKEN_KW_THEN) ||
-        !parser_expect(p, TOKEN_NEWLINE))
+    if (!node->as.if_stmt.condition || !parser_expect(p, TOKEN_KW_THEN) || !parser_expect(p, TOKEN_NEWLINE))
         goto fail;
     node->as.if_stmt.then_block = parse_block(p);
-    if (!node->as.if_stmt.then_block || !parser_expect(p, TOKEN_KW_ELSE) ||
-        !parser_expect(p, TOKEN_NEWLINE))
+    if (!node->as.if_stmt.then_block || !parser_expect(p, TOKEN_KW_ELSE) || !parser_expect(p, TOKEN_NEWLINE))
         goto fail;
     node->as.if_stmt.else_block = parse_block(p);
     if (!node->as.if_stmt.else_block)
@@ -416,8 +412,7 @@ static AstNode *parse_while_statement(Parser *p)
         return NULL;
     parser_advance(p);
     node->as.while_stmt.condition = parse_value(p);
-    if (!node->as.while_stmt.condition || !parser_expect(p, TOKEN_KW_DO) ||
-        !parser_expect(p, TOKEN_NEWLINE))
+    if (!node->as.while_stmt.condition || !parser_expect(p, TOKEN_KW_DO) || !parser_expect(p, TOKEN_NEWLINE))
         goto fail;
     node->as.while_stmt.body = parse_block(p);
     if (!node->as.while_stmt.body)
@@ -523,8 +518,7 @@ static AstNode *parse_statement(Parser *p)
     // Identifikator moze predstavovat premennu alebo zaciatok volania funkcie.
     case TOKEN_IDENTIFIER:
         return parse_identifier_statement(p);
-    default:
-    {
+    default: {
         AstNode *expr = parse_value(p);
         if (!expr)
             return NULL;
@@ -559,22 +553,20 @@ static AstNode *parse_block(Parser *p)
         goto fail;
     AstNode *last = NULL;
     skip_newlines(p);
-    while (p->error_code == PARSER_OK && p->current.type != TOKEN_DEDENT &&
-           p->current.type != TOKEN_EOF)
+    while (p->error_code == PARSER_OK && p->current.type != TOKEN_DEDENT && p->current.type != TOKEN_EOF)
     {
         AstNode *stmt = parse_statement(p);
         if (!stmt)
             goto fail;
         append(&block->as.block.statements, &last, stmt);
-        //if a while koncia vlastnym blokom: NEWLINE aj DEDENT uz spotreboval vnoreny blok
+        // if a while koncia vlastnym blokom: NEWLINE aj DEDENT uz spotreboval vnoreny blok
         bool ends_with_block = stmt->kind == AST_IF || stmt->kind == AST_WHILE;
         // Bodkociarka oddeluje prikazy zapisane na jednom logickom riadku.
         if (p->current.type == TOKEN_SEMICOLON)
         {
             parser_advance(p);
             /* Za strednikom musi byt dalsi prikaz na tom istom riadku. */
-            if (p->current.type == TOKEN_NEWLINE || p->current.type == TOKEN_DEDENT ||
-                p->current.type == TOKEN_EOF)
+            if (p->current.type == TOKEN_NEWLINE || p->current.type == TOKEN_DEDENT || p->current.type == TOKEN_EOF)
             {
                 set_error(p, PARSER_SYNTAX_ERROR);
                 goto fail;
@@ -584,9 +576,9 @@ static AstNode *parse_block(Parser *p)
         {
             skip_newlines(p);
         }
-         
+
         // vnoreny blok konci tokenom DEDENT, oddelovac uz nenasleduje
-        //!ends_with_block &&
+        //! ends_with_block &&
         else if (!ends_with_block && p->current.type != TOKEN_DEDENT && p->current.type != TOKEN_EOF)
         {
             set_error(p, PARSER_SYNTAX_ERROR);
@@ -613,8 +605,8 @@ static AstNode *parse_parameter(Parser *p)
     if (!node)
         return NULL;
     node->as.parameter.name = copy_name(p);
-    if (!node->as.parameter.name || !parser_expect(p, TOKEN_IDENTIFIER) ||
-        !parser_expect(p, TOKEN_COLON) || !parse_type(p, &node->as.parameter.type))
+    if (!node->as.parameter.name || !parser_expect(p, TOKEN_IDENTIFIER) || !parser_expect(p, TOKEN_COLON) ||
+        !parse_type(p, &node->as.parameter.type))
     {
         ast_free(node);
         return NULL;
@@ -635,8 +627,7 @@ static AstNode *parse_function(Parser *p, bool is_main)
     if (!parser_expect(p, TOKEN_KW_DEF))
         goto fail;
     func->as.function.name = copy_name(p);
-    if (!func->as.function.name || !parser_expect(p, TOKEN_IDENTIFIER) ||
-        !parser_expect(p, TOKEN_LPAREN))
+    if (!func->as.function.name || !parser_expect(p, TOKEN_IDENTIFIER) || !parser_expect(p, TOKEN_LPAREN))
         goto fail;
     AstNode *last = NULL;
     // Ak zoznam nie je prazdny, postupne citame jeho polozky.
@@ -704,8 +695,7 @@ static bool parse_prolog(Parser *p)
     if (!parser_expect(p, TOKEN_KW_IMPORT))
         return false;
     // Tu musi byt platny identifikator so spravnym textom.
-    if (p->current.type != TOKEN_IDENTIFIER || !p->current.lexeme ||
-        strcmp(p->current.lexeme, "ifj26") != 0)
+    if (p->current.type != TOKEN_IDENTIFIER || !p->current.lexeme || strcmp(p->current.lexeme, "ifj26") != 0)
     {
         set_error(p, PARSER_SYNTAX_ERROR);
         return false;
@@ -760,8 +750,7 @@ AstNode *parser_parse(Parser *p)
             unsigned int start_line = p->current.line;
             parser_advance(p);
             // Tu musi byt platny identifikator so spravnym textom.
-            if (p->current.type != TOKEN_IDENTIFIER || !p->current.lexeme ||
-                strcmp(p->current.lexeme, "main") != 0 ||
+            if (p->current.type != TOKEN_IDENTIFIER || !p->current.lexeme || strcmp(p->current.lexeme, "main") != 0 ||
                 p->current.line != start_line || p->current.column != end_column)
             {
                 set_error(p, PARSER_SYNTAX_ERROR);
@@ -779,8 +768,7 @@ AstNode *parser_parse(Parser *p)
         append(&program->as.program.functions, &last, func);
         if (p->current.type == TOKEN_NEWLINE)
             skip_newlines(p);
-        else if (p->current.type != TOKEN_EOF && p->current.type != TOKEN_KW_DEF &&
-                 p->current.type != TOKEN_AT)
+        else if (p->current.type != TOKEN_EOF && p->current.type != TOKEN_KW_DEF && p->current.type != TOKEN_AT)
         {
             set_error(p, PARSER_SYNTAX_ERROR);
             goto fail;

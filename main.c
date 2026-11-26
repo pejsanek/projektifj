@@ -1,7 +1,7 @@
+#include "gen.h"
 #include "lexer.h"
 #include "parser.h"
 #include "semantic.h"
-#include "gen.h"
 #include <stdio.h>
 
 int main(int argc, char *argv[])
@@ -38,7 +38,7 @@ int main(int argc, char *argv[])
         rc = generate(program, semantic.global_table, stdout);
 
     if (semantic_ready)
-        semantic_free(&semantic); //az po generate: generator cita global_table
+        semantic_free(&semantic); // az po generate: generator cita global_table
     ast_free(program);
 
     if (input != stdin)

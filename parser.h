@@ -5,7 +5,8 @@
 #include "lexer.h"
 
 // Navratove kody parsera
-typedef enum {
+typedef enum
+{
     PARSER_OK = 0,
     PARSER_LEX_ERROR = 1,
     PARSER_SYNTAX_ERROR = 2,
@@ -13,7 +14,8 @@ typedef enum {
 } ParserResult;
 
 // Udaje, ktore si parser pamata
-typedef struct {
+typedef struct
+{
     Lexer *lexer;
     Token current;
     ParserResult error_code;
