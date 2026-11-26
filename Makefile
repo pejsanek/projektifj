@@ -17,7 +17,7 @@ release: CFLAGS += -O2 -DNDEBUG
 release: $(EXE)
 
 clean:
-	del $(OBJ) $(EXE)
+	rm -f $(OBJ) $(EXE) $(EXE).exe
 
 $(EXE): $(OBJ)
 	$(CC) -o $@ $^
