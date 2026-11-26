@@ -3,7 +3,11 @@
 #include <stdarg.h>
 #include <memory.h>
 #include <stdlib.h>
-#include "buffer.h"
+
+#define T1 "GF@$t1"
+#define T2 "GF@$t2"
+#define T3 "GF@$t3"
+#define TRASH "GF@$trash"
 
 typedef struct
 {
@@ -26,14 +30,80 @@ static void emit( const char *fmt, ...)
     fputc(current_state.out, '\n');
 }
 
-static void gen_expr(const AstNode *n)
+static void gen_binary(AstNode *expr)
 {
+    const AstNode *left = expr->as.binary.left;
+    const AstNode *right = expr->as.binary.right;
+    AstType left_t = left->inferred_type;
+    AstType right_t = right->inferred_type;
 
+    gen_expr_as(left, left_t);
+    gen_expr_as(right, right_t);
+
+    switch (expr->as.binary.op)
+    {
+        case TOKEN_PLUS:
+            if (left_t == AST_TYPE_STRING)
+            {
+                emit("POPS " T2);
+                emit("POPS " T1);
+                emit("CONCAT " T1 " " T1 " " T2);
+                emit("PUSHS " T1);
+            } else {
+                emit("ADDS");
+            }
+            break;
+        case TOKEN_MINUS: emit("SUBS"); break;
+        case TOKEN_MULTIPLY: emit("MULS"); break;
+        case TOKEN_DIVIDE: emit(left_t == AST_TYPE_INT ? "IDIVS" : "DIVS"); break;
+        
+        case TOKEN_LESS:    emit("LTS"); break;
+        case TOKEN_GREATER: emit("GTS"); break;
+        case TOKEN_EQUAL:   emit("EQS"); break;
+        
+        case TOKEN_LESS_EQUAL:    emit("GTS"); emit("NOTS"); break;
+        case TOKEN_GREATER_EQUAL: emit("LTS"); emit("NOTS"); break;
+        case TOKEN_NOT_EQUAL:     emit("EQS"); emit("NOTS"); break;
+        
+        default:
+            current_state.error = true;
+            break;
+    }
 }
 
-static void gen_expr_as(const AstNode *n, const AstType type)
+static void gen_expr(const AstNode *expr)
 {
+    if (!expr)
+    {
+        current_state.error = true;
+        return;
+    }
 
+    switch (expr->kind)
+    {
+        case AST_LITERAL:
+            gen_literal();
+            break;
+        case AST_UNARY:
+            gen_expr(expr->as.unary.operand);
+            emit(expr->inferred_type == AST_TYPE_DOUBLE ? "PUSHS float@-0x1p+0" : "PUSHS int@-1");
+        case AST_BINARY:
+            gen_binary(expr);
+        case AST_IDENTIFIER:
+            gen_identifier();
+        case AST_CALL:
+            gen_call();
+        default:
+            current_state.error = true;
+            break;
+    }
+}
+
+static void gen_expr_as(const AstNode *e, const AstType type)
+{
+    gen_expr(e);
+    if (e && type == AST_TYPE_DOUBLE && e->inferred_type == AST_TYPE_INT)
+        emit("INT2FLOATS");
 }
 
 static void gen_defvars(const AstNode *n)
@@ -133,7 +203,10 @@ int generate(AstNode *program,  SymTable st, FILE *outs)
         return 3;
     
     emit(".IFJcode26");
-    emit("DEFVAR TRASH");
+    emit("DEFVAR ", TRASH);
+    emit("DEFVAR ", T1);
+    emit("DEFVAR ", T2);
+    emit("DEFVAR ", T3);
     emit("CALL $f%s", main_fn->as.function.name);
 
     for (const AstNode *f = program->as.program.functions; f && ! current_state.error; f = f->next)
