@@ -174,6 +174,7 @@ SemanticResult semantic_init(SemanticContext *cntxt)
   cntxt->has_return_stmt = false;
   cntxt->has_main = false;
   cntxt->current_func_ret = AST_TYPE_UNKNOWN;
+  cntxt->var_counter = 0;
 
   return register_builtins(cntxt);
 }
@@ -347,6 +348,7 @@ static SemanticResult analyze_expr(SemanticContext *cntxt, AstNode *expr, AstTyp
     {
       return ERR_SEM_UNDEF;
     }
+    expr->as.identifier.decl = sym->decl;
 
     *out_type = (AstType)sym->data_type;
     expr->inferred_type = *out_type;
@@ -614,6 +616,8 @@ static SemanticResult analyze_single(SemanticContext *cntxt, AstNode *curr, Bloc
       }
     }
 
+    curr->as.var_decl.id = ++cntxt->var_counter;
+
     SymTableItem item = {
         .key = (char *)name,
         .data_type = final_type,
@@ -623,6 +627,7 @@ static SemanticResult analyze_single(SemanticContext *cntxt, AstNode *curr, Bloc
         .has_explicit_type = curr->as.var_decl.has_type,
         .param_count = 0,
         .param_types = NULL,
+        .decl = curr
     };
 
     if (!symtable_insert(&cntxt->current_scope->table, item))
@@ -646,6 +651,7 @@ static SemanticResult analyze_single(SemanticContext *cntxt, AstNode *curr, Bloc
     {
       return ERR_SEM_UNDEF;
     }
+    curr->as.assign.decl = sym->decl;
 
     if (!sym->is_mutable)
     {
@@ -865,6 +871,7 @@ static SemanticResult analyze_function_body(SemanticContext *cntxt, AstNode *fn,
     {
       return ERR_SEM_REDEF;
     }
+    param->as.parameter.id = ++cntxt->var_counter;
     SymTableItem item = {
         .key = (char *)param_name,
         .data_type = param->as.parameter.type,
@@ -874,6 +881,7 @@ static SemanticResult analyze_function_body(SemanticContext *cntxt, AstNode *fn,
         .has_explicit_type = true,
         .param_count = 0,
         .param_types = NULL,
+        .decl = param
     };
 
     if (!symtable_insert(&cntxt->current_scope->table, item))
