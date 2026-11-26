@@ -31,6 +31,15 @@ static unsigned new_label()
 static void gen_expr_as(const AstNode *as, const AstType type);
 static void gen_stmt(const AstNode *as);
 
+static void emit( const char *fmt, ...)
+{
+    va_list al;
+    va_start(al, fmt);
+    vfprintf(current_state.out, fmt, al);
+    va_end(al);
+    fputc('\n', current_state.out);
+}
+
 static void gen_ord()
 {
     unsigned l = new_label();
@@ -114,15 +123,6 @@ static void gen_builtin(const char* name, const AstNode *arg)
     }
 }
 
-static void emit( const char *fmt, ...)
-{
-    va_list al;
-    va_start(al, fmt);
-    vfprintf(current_state.out, fmt, al);
-    va_end(al);
-    fputc('\n', current_state.out);
-}
-
 static bool is_numeric(AstType t) { return t == AST_TYPE_INT || t == AST_TYPE_DOUBLE; }
 
 static void gen_binary(AstNode *expr)
@@ -153,7 +153,7 @@ static void gen_binary(AstNode *expr)
             break;
         case TOKEN_MINUS: emit("SUBS"); break;
         case TOKEN_MULTIPLY: emit("MULS"); break;
-        case TOKEN_DIVIDE: emit(left_t == AST_TYPE_INT ? "IDIVS" : "DIVS"); break;
+        case TOKEN_DIVIDE: emit(ot == AST_TYPE_INT ? "IDIVS" : "DIVS"); break;
         
         case TOKEN_LESS:    emit("LTS"); break;
         case TOKEN_GREATER: emit("GTS"); break;
@@ -284,15 +284,19 @@ static void gen_expr(const AstNode *expr)
         case AST_UNARY:
             gen_expr(expr->as.unary.operand);
             emit(expr->inferred_type == AST_TYPE_DOUBLE ? "PUSHS float@-0x1p+0" : "PUSHS int@-1");
+            break;
         case AST_BINARY:
             gen_binary(expr);
+            break;
         case AST_IDENTIFIER:
         {
             Var v = var_of(expr->as.identifier.decl);
             emit("PUSHS LF@%s$%u", v.name, v.id);
+            break;
         }
         case AST_CALL:
             gen_call(expr);
+            break;
         default:
             current_state.error = true;
             break;
@@ -478,11 +482,14 @@ static void gen_function(AstNode *fn)
     emit("CREATEFRAME");
     emit("PUSHFRAME");
 
+    current_state.func_ret = fn->inferred_type;
+
     for (AstNode *param = fn->as.function.params; param; param = param->next)
         emit("DEFVAR LF@%s$%u", param->as.parameter.name, param->as.parameter.id);
-    
-    gen_fn_body(fn);
+
+    gen_defvars(fn->as.function.body);
     gen_pop_params(fn->as.function.params);
+    gen_fn_body(fn->as.function.body);
     emit("POPFRAME");;
     emit("RETURN");
 }
@@ -492,7 +499,8 @@ int generate(AstNode *program,  SymTable st, FILE *outs)
     if (!program || !outs) return 1;
     if (program->kind != AST_PROGRAM) return 2;
 
-    gen_state state = { .out = outs, .table = st };
+    current_state.table = st;
+    current_state.out = outs;
 
     const AstNode *main_fn = NULL;
     for (const AstNode *f = program->as.program.functions; f; f = f->next)
@@ -502,16 +510,19 @@ int generate(AstNode *program,  SymTable st, FILE *outs)
         return 3;
     
     emit(".IFJcode26");
-    emit("DEFVAR ", TRASH);
-    emit("DEFVAR ", T1);
-    emit("DEFVAR ", T2);
-    emit("DEFVAR ", T3);
-    emit("CALL $f%s", main_fn->as.function.name);
+    emit("DEFVAR " TRASH);
+    emit("DEFVAR " T1);
+    emit("DEFVAR " T2);
+    emit("DEFVAR " T3);
+    emit("CALL $f$%s", main_fn->as.function.name);
+    emit("POPS " TRASH);
+    emit("EXIT int@0");
 
     for (const AstNode *f = program->as.program.functions; f && ! current_state.error; f = f->next)
         gen_function(f);
     
-    if (current_state.error) return 4;
+    if (fflush(outs) != 0 || ferror(outs))
+        current_state.error = true;
 
-    return 0;
+    return current_state.error ? 99 : 0;
 }
