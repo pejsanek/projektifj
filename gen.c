@@ -29,14 +29,14 @@ static void emit( const char *fmt, ...)
 {
     va_list al;
     va_start(al, fmt);
-    buffer_vprintf(current_state->current, fmt, al);
+    buffer_vprintf(current_state.current, fmt, al);
     va_end(al);
-    buffer_write(current_state->current, '\n', 1);
+    buffer_write(current_state.current, '\n', 1);
 }
 
 static unsigned declare_var(char *name, AstType type)
 {
-    unsigned id = current_state->next_var_id++;
+    unsigned id = current_state.next_var_id++;
     emit("DEFVAR LF@%s$%u", name, id);
     return id;
 }
@@ -61,9 +61,6 @@ static void gen_function(AstNode *fn)
     size_t p_count = 0;
     for (AstNode *p = fn->as.function.params; p ; p->next)
         p_count++;
-    
-    if (p_count > 0)
-        const AstNode **params = malloc(p_count);
 
     Buffer vars = {0};
     Buffer fn_body = {0};
@@ -71,9 +68,9 @@ static void gen_function(AstNode *fn)
     BIND_CBUFFER(fn_body);
     BIND_VBUFFER(vars);
 
-    if (np > 0) {
-        const AstNode **ps = malloc(np * sizeof *ps);
-        unsigned *ids = malloc(np * sizeof *ids);
+    if (p_count > 0) {
+        const AstNode **ps = malloc(p_count * sizeof *ps);
+        unsigned *ids = malloc(p_count * sizeof *ids);
         if (!ps || !ids) 
         {
             current_state.error = true;
@@ -85,7 +82,7 @@ static void gen_function(AstNode *fn)
                 ps[i] = p;
                 ids[i] = declare_var(p->as.parameter.name, p->as.parameter.type);
             }
-            for (size_t k = np; k-- > 0;)
+            for (size_t k = p_count; k-- > 0;)
                 emit("POPS LF@%s$%u", ps[k]->as.parameter.name, ids[k]);
         }
         free(ps);
@@ -94,11 +91,11 @@ static void gen_function(AstNode *fn)
 
     //necha navratovu hodnotu na zasobniku
     AstType return_type = fn->as.function.return_type;
-    gen_body(fn->as.function.body, true, return_type);
+    gen_body(fn->as.function.body);
  
     if (return_type == AST_TYPE_UNIT) 
     {
-        emit("POPS " TRASH);
+        emit("POPS  TRASH");
         emit("PUSHS nil@nil");
     }
     emit("POPFRAME");
@@ -115,15 +112,15 @@ static void gen_function(AstNode *fn)
 
     UNBIND_VBUFFER();
 
-    buffer_free(fn_body);
-    buffer_free(vars);
+    buffer_free(&fn_body);
+    buffer_free(&vars);
     current_state.func = NULL;
 }
 
 int generate(AstNode *program, FILE *outs)
 {
     if (!program || !outs) return 1;
-    if (program.kind != AST_PROGRAM) return 2;
+    if (program->kind != AST_PROGRAM) return 2;
 
     gen_state state = {0};
 
