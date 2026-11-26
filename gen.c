@@ -521,7 +521,7 @@ int generate(AstNode *program,  SymTable st, FILE *outs)
         if (f->as.function.is_main) 
             main_fn = f;
     if (!main_fn) 
-        return 3;
+        return 99;
     
     emit(".IFJcode26");
     emit("DEFVAR " TRASH);
