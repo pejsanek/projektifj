@@ -621,6 +621,8 @@ static AstNode *parse_block(Parser *p)
         if (!stmt)
             goto fail;
         append(&block->as.block.statements, &last, stmt);
+        //if a while koncia vlastnym blokom: NEWLINE aj DEDENT uz spotreboval vnoreny blok
+        bool ends_with_block = stmt->kind == AST_IF || stmt->kind == AST_WHILE;
         // Bodkociarka oddeluje prikazy zapisane na jednom logickom riadku.
         if (p->current.type == TOKEN_SEMICOLON)
         {
@@ -637,7 +639,7 @@ static AstNode *parse_block(Parser *p)
         {
             skip_newlines(p);
         }
-        else if (p->current.type != TOKEN_DEDENT && p->current.type != TOKEN_EOF)
+        else if (!ends_with_block && p->current.type != TOKEN_DEDENT && p->current.type != TOKEN_EOF)
         {
             set_error(p, PARSER_SYNTAX_ERROR);
             goto fail;
