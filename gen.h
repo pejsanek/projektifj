@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Alexander Vanoch (xvanoca00)
+*
+*  Hlavička ku generátoru finálneho kódu, obsahuje rozhranie pre používanie z vonku
+*/
+
 #ifndef GEN_H
 #define GEN_H
 

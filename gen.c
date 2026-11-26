@@ -1,13 +1,19 @@
+/* Projekt IFJ 2026
+*  Alexander Vanoch (xvanoca00)
+*
+*  Generátor finálneho kódu, prechádza AST a SymTable a z toho postupne na výstup generuje výstupný kód IFJcode26
+*/
+
 #include "gen.h"
 
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define T1 "GF@$t1"
+#define T1 "GF@$t1" //pomocne premenne
 #define T2 "GF@$t2"
 #define T3 "GF@$t3"
-#define TRASH "GF@$trash"
+#define TRASH "GF@$trash" //premenna na mazanie poloziek zo zasobniku
 
 typedef struct
 {
@@ -15,10 +21,10 @@ typedef struct
     SymTable table;
 
     AstType func_ret;
-    unsigned next_label;
+    unsigned next_label; //id pre generovane navestia aby neboli konflikty
 
-    bool substr;
-    bool error;
+    bool substr; //je potrebne funkciu substr
+    bool error; //nastala chyba niekde?
 } gen_state;
 
 static gen_state current_state;
@@ -41,6 +47,7 @@ static void emit(const char *fmt, ...)
     fputc('\n', current_state.out);
 }
 
+//vstavaná funkcia ord
 static void gen_ord()
 {
     unsigned l = new_label();
@@ -59,7 +66,7 @@ static void gen_ord()
     emit("LABEL $ord$%u$end", l);
 }
 
-// READ s nahradnou hodnotou pri chybe/EOF (READ vtedy vracia nil)
+//READ s nahradnou hodnotou pri chybe/EOF (READ vtedy vracia nil)
 static void gen_read(const char *type, const char *fallback)
 {
     unsigned l = new_label();
@@ -117,7 +124,7 @@ static void gen_substr_function()
         emit("%s", code[i]);
 }
 
-static void gen_builtin(const char *name, const AstNode *arg)
+static void gen_builtin(const char *name, const AstNode *arg) //generuje vstavanu funkciu podla nazvu
 {
     // typ prveho argumentu (pre print a toStr s parametrom Any)
     AstType at = arg ? arg->inferred_type : AST_TYPE_UNKNOWN;
@@ -190,7 +197,7 @@ static bool is_numeric(AstType t)
     return t == AST_TYPE_INT || t == AST_TYPE_DOUBLE;
 }
 
-static void gen_binary(const AstNode *expr)
+static void gen_binary(const AstNode *expr) //generuje operator s dvoma operandami
 {
     const AstNode *left = expr->as.binary.left;
     const AstNode *right = expr->as.binary.right;
@@ -297,7 +304,7 @@ static void put_double_literal(const char *text)
     free(tmp);
 }
 
-static void gen_literal(const AstNode *lit)
+static void gen_literal(const AstNode *lit) // generuje literály - číslo, reťazec,iné
 {
     const char *text = lit->as.literal.text ? lit->as.literal.text : "";
 
@@ -345,7 +352,7 @@ static Var var_of(const AstNode *decl) // meno, id premenej
     return (Var){"$invalid", 0};
 }
 
-static void gen_call(const AstNode *call)
+static void gen_call(const AstNode *call) // Generuje volanie funkcie
 {
     const char *name = call->as.call.name;
     const SymTableItem *fn = symtable_search(current_state.table, name);
@@ -366,7 +373,7 @@ static void gen_call(const AstNode *call)
         emit("CALL $f$%s", name);
 }
 
-static void gen_expr(const AstNode *expr)
+static void gen_expr(const AstNode *expr) // Generovanie výrazov
 {
     if (!expr)
     {
@@ -471,7 +478,7 @@ static void gen_body(const AstNode *n) // telo vetyy if, while, atd..
     }
 }
 
-static void gen_stmt(const AstNode *s)
+static void gen_stmt(const AstNode *s) //generuje príkaz
 {
     switch (s->kind)
     {
@@ -599,7 +606,7 @@ static void gen_function(const AstNode *fn)
     emit("RETURN");
 }
 
-int generate(AstNode *program, SymTable st, FILE *outs)
+int generate(AstNode *program, SymTable st, FILE *outs) // hlavná funkcia generátoru, jediná ktorá je dostupná z vonku
 {
     if (!program || !outs)
         return 99;
