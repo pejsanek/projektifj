@@ -335,6 +335,7 @@ static void gen_expr(const AstNode *expr)
         case AST_UNARY:
             gen_expr(expr->as.unary.operand);
             emit(expr->inferred_type == AST_TYPE_DOUBLE ? "PUSHS float@-0x1p+0" : "PUSHS int@-1");
+            emit("MULS");
             break;
         case AST_BINARY:
             gen_binary(expr);
