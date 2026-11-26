@@ -62,6 +62,7 @@ void lexer_init(Lexer *lexer, FILE *source)
     lexer->at_line_start = true;
     lexer->line_has_token = false;
     lexer->paren_depth = 0;
+    lexer->newline_before_token = false;
 }
 
 //Free token
@@ -581,6 +582,7 @@ static TokenType lexer_check_indent(Lexer *lexer,
 
 Token lexer_next_token(Lexer *lexer)
 {
+    lexer->newline_before_token = false;
 restart:
     //remaining dedent tokens
     if(lexer->pending_dedents > 0){
@@ -698,6 +700,7 @@ restart:
         lexer_advance(lexer);
         lexer->at_line_start = true;
 
+        if(lexer->paren_depth > 0) lexer->newline_before_token = true;
         if(lexer->paren_depth > 0 || !lexer->line_has_token) goto restart;
 
         lexer->line_has_token = false;

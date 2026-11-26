@@ -32,6 +32,10 @@ bool parser_expect(Parser *parser, TokenType type);
 // Spracuje program a vrati AST; pri chybe vrati NULL
 AstNode *parser_parse(Parser *parser);
 
+// Spracuje identifikator, kvalifikovane (ifj26.f) alebo bezne volanie funkcie
+// s plnohodnotnymi vyrazmi ako argumentmi; inak vrati uzol identifikatora.
+AstNode *parser_parse_identifier_term(Parser *parser);
+
 // Uvolni aktualny token
 void parser_free(Parser *parser);
 

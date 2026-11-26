@@ -159,75 +159,11 @@ static bool parse_type(Parser *p, AstType *type)
     return p->error_code == PARSER_OK;
 }
 
-/* Jeden jednoduchy term. Zlozene vyrazy musi doplnit clen parsera
- * precedencnou analyzou podla vlastnej tabulky. */
+ 
 
-/*
- * Spracuje jednoduchu hodnotu, napr. literal alebo identifikator.
- * Zlozite vyrazy s operatormi tu este nie su podporovane.
- */
-static AstNode *parse_term(Parser *p)
-{
-    AstNode *node = NULL;
-    // Podla druhu tokenu rozhodneme, aku syntakticku konstrukciu mame.
-    switch (p->current.type)
-    {
-    // Ciselne a retazcove literaly vytvaraju uzly s hodnotou tokenu.
-    case TOKEN_INT_LITERAL:
-    case TOKEN_DOUBLE_LITERAL:
-    case TOKEN_STRING_LITERAL:
-    case TOKEN_MULTILINE_STRING_LITERAL:
-        node = make_node(p, AST_LITERAL);
-        if (!node)
-            return NULL;
-        node->as.literal.token_type = p->current.type;
-        node->as.literal.text = ast_copy_string(p->current.lexeme ? p->current.lexeme : "");
-        if (!node->as.literal.text)
-            set_error(p, PARSER_INTERNAL_ERROR);
-        parser_advance(p);
-        break;
-    // Identifikator moze predstavovat premennu alebo zaciatok volania funkcie.
-    case TOKEN_IDENTIFIER:
-        node = make_node(p, AST_IDENTIFIER);
-        if (!node)
-            return NULL;
-        node->as.identifier.name = copy_name(p);
-        parser_advance(p);
-        break;
-    // Kulate zatvorky v tomto zaklade reprezentuju literal Unit ().
-    case TOKEN_LPAREN:
-        /* Literal Unit () - nie je to vseobecne uzatvorkovanie vyrazu. */
-        node = make_node(p, AST_LITERAL);
-        if (!node)
-            return NULL;
-        node->as.literal.token_type = TOKEN_LPAREN;
-        node->as.literal.text = ast_copy_string("()");
-        if (!node->as.literal.text)
-            set_error(p, PARSER_INTERNAL_ERROR);
-        parser_advance(p);
-        if (!parser_expect(p, TOKEN_RPAREN))
-        {
-            ast_free(node);
-            return NULL;
-        }
-        break;
-    default:
-        set_error(p, PARSER_SYNTAX_ERROR);
-        return NULL;
-    }
-    if (p->error_code != PARSER_OK)
-    {
-        ast_free(node);
-        return NULL;
-    }
-    return node;
-}
 
-/* AI pomoc: rozpoznanie kvalifikovaneho volania kniznice ifj26.
- * Navrh: oprav kompatibilitu parsera s AST a semantikou vetvy generator.
- * Semantika registruje vstavane funkcie pod kratkym nazvom, preto
- * ifj26.print(...) reprezentujeme ako AST_CALL s nazvom print.
- * Vlastnictvo vstupneho name prebera tato funkcia. */
+
+
 static char *parse_builtin_qualified_name(Parser *p, char *name)
 {
     if (p->current.type != TOKEN_DOT)
@@ -283,7 +219,7 @@ static AstNode *parse_call_after_name(Parser *p, char *name,
     {
         while (p->error_code == PARSER_OK)
         {
-            AstNode *arg = parse_term(p);
+            AstNode *arg = expression_parse(p);
             if (!arg)
                 goto fail;
             append(&call->as.call.args, &last, arg);
@@ -293,8 +229,10 @@ static AstNode *parse_call_after_name(Parser *p, char *name,
             parser_advance(p);
             if (p->current.type == TOKEN_RPAREN)
             {
-                /* Koncova ciarka je platna iba pri oddelenom konci riadka.
-                 * Toto musi rozlisit lexer alebo rozsirenie rozhrania tokenov. */
+                /* Koncova ciarka je platna iba ak je pred ')' koniec riadku
+                 * (spec 1.2). Priznak nastavuje lexer. */
+                if (p->lexer->newline_before_token)
+                    break;
                 set_error(p, PARSER_SYNTAX_ERROR);
                 goto fail;
             }
@@ -315,13 +253,19 @@ fail:
  * Spracuje hodnotu napravo od priradenia alebo pri return.
  * Rozlisuje volanie funkcie alebo cely vyraz pomocou Expression.
  */
+ 
+
 static AstNode *parse_value(Parser *p)
 {
-    // Vyraz moze zacat cislom, retazcom, zatvorkou alebo unarnym operatorom.
-    if (p->current.type != TOKEN_IDENTIFIER)
-        return expression_parse(p);
+    // Volania funkcii aj identifikatory spracuje expression_parse_term.
+    return expression_parse(p);
+}
 
-    // Pri identifikatore najprv rozlisime volanie funkcie a premennu.
+/*
+ * Identifikator ako term vyrazu: premenna alebo volanie funkcie.
+ */
+AstNode *parser_parse_identifier_term(Parser *p)
+{
     unsigned int line = p->current.line, column = p->current.column;
     char *name = copy_name(p);
     if (!name)
@@ -331,13 +275,11 @@ static AstNode *parse_value(Parser *p)
         free(name);
         return NULL;
     }
-
     name = parse_builtin_qualified_name(p, name);
     if (!name)
         return NULL;
     if (p->current.type == TOKEN_LPAREN)
         return parse_call_after_name(p, name, line, column);
-
     AstNode *node = ast_new(AST_IDENTIFIER, line, column);
     if (!node) {
         free(name);
@@ -345,8 +287,7 @@ static AstNode *parse_value(Parser *p)
         return NULL;
     }
     node->as.identifier.name = name;
-    // Pokracovanie ako x + 3 alebo x >= 10 spracuje Expression.
-    return expression_parse_from_prefix(p, node);
+    return node;
 }
 
 /* Prikaz musi skoncit pred koncom riadka, bodkociarkou alebo koncom bloku. */
@@ -525,7 +466,11 @@ static AstNode *parse_identifier_statement(Parser *p)
     AstNode *expr = NULL;
     // Lava zatvorka po nazve obvykle zacina zoznam argumentov.
     if (p->current.type == TOKEN_LPAREN)
+    {
         expr = parse_call_after_name(p, name, line, column);
+        if (expr)
+            expr = expression_parse_from_prefix(p, expr);
+    }
     else
     {
         expr = ast_new(AST_IDENTIFIER, line, column);
@@ -639,6 +584,9 @@ static AstNode *parse_block(Parser *p)
         {
             skip_newlines(p);
         }
+         
+        // vnoreny blok konci tokenom DEDENT, oddelovac uz nenasleduje
+        //!ends_with_block &&
         else if (!ends_with_block && p->current.type != TOKEN_DEDENT && p->current.type != TOKEN_EOF)
         {
             set_error(p, PARSER_SYNTAX_ERROR);
@@ -706,6 +654,8 @@ static AstNode *parse_function(Parser *p, bool is_main)
             parser_advance(p);
             if (p->current.type == TOKEN_RPAREN)
             {
+                if (p->lexer->newline_before_token)
+                    break;
                 set_error(p, PARSER_SYNTAX_ERROR);
                 goto fail;
             }

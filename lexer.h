@@ -20,6 +20,8 @@ typedef struct {
     bool at_line_start;
     bool line_has_token;
     int paren_depth;
+     
+    bool newline_before_token; /* pred poslednym tokenom bol v zatvorkach LF */
 } Lexer;
 
 //Initialization

@@ -64,8 +64,9 @@ AstNode *expression_parse_term(Parser *parser)
     if (parser == NULL) return NULL;
     if (!parser->initialized || parser->error_code != PARSER_OK) return NULL;
 
+     
     if (parser->current.type == TOKEN_IDENTIFIER) {
-        return copy_token_to_ast(parser, AST_IDENTIFIER);
+        return parser_parse_identifier_term(parser);
     }
     if (is_literal(parser->current.type)) {
         return copy_token_to_ast(parser, AST_LITERAL);
