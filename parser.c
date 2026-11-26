@@ -1,4 +1,5 @@
 #include "parser.h"
+#include "expression.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -222,6 +223,41 @@ static AstNode *parse_term(Parser *p)
     return node;
 }
 
+/* AI pomoc: rozpoznanie kvalifikovaneho volania kniznice ifj26.
+ * Navrh: oprav kompatibilitu parsera s AST a semantikou vetvy generator.
+ * Semantika registruje vstavane funkcie pod kratkym nazvom, preto
+ * ifj26.print(...) reprezentujeme ako AST_CALL s nazvom print.
+ * Vlastnictvo vstupneho name prebera tato funkcia. */
+static char *parse_builtin_qualified_name(Parser *p, char *name)
+{
+    if (p->current.type != TOKEN_DOT)
+        return name;
+
+    if (strcmp(name, "ifj26") != 0) {
+        set_error(p, PARSER_SYNTAX_ERROR);
+        free(name);
+        return NULL;
+    }
+    parser_advance(p); // preskocime bodku
+    free(name);
+    if (p->error_code != PARSER_OK)
+        return NULL;
+    name = copy_name(p);
+    if (!name)
+        return NULL;
+    parser_advance(p);
+    if (p->error_code != PARSER_OK) {
+        free(name);
+        return NULL;
+    }
+    if (p->current.type != TOKEN_LPAREN) {
+        free(name);
+        set_error(p, PARSER_SYNTAX_ERROR);
+        return NULL;
+    }
+    return name;
+}
+
 /* Zakladne volanie funkcie: argumenty mozu byt iba termy. */
 
 /*
@@ -273,34 +309,44 @@ fail:
     return NULL;
 }
 
-/* Prechodne podporuje iba termy a cele volania funkcii.
- * Aritmetiku a porovnavanie zatial odmietne, aby sa nespravali nespravne. */
+/* Spracovanie celych vyrazov s rozlisenim samostatnych volani funkcii. */
 
 /*
  * Spracuje hodnotu napravo od priradenia alebo pri return.
- * V tejto verzii rozlisuje term a samostatne volanie funkcie.
+ * Rozlisuje volanie funkcie alebo cely vyraz pomocou Expression.
  */
 static AstNode *parse_value(Parser *p)
 {
+    // Vyraz moze zacat cislom, retazcom, zatvorkou alebo unarnym operatorom.
     if (p->current.type != TOKEN_IDENTIFIER)
-        return parse_term(p);
+        return expression_parse(p);
+
+    // Pri identifikatore najprv rozlisime volanie funkcie a premennu.
     unsigned int line = p->current.line, column = p->current.column;
     char *name = copy_name(p);
     if (!name)
         return NULL;
     parser_advance(p);
-    // Lava zatvorka po nazve obvykle zacina zoznam argumentov.
+    if (p->error_code != PARSER_OK) {
+        free(name);
+        return NULL;
+    }
+
+    name = parse_builtin_qualified_name(p, name);
+    if (!name)
+        return NULL;
     if (p->current.type == TOKEN_LPAREN)
         return parse_call_after_name(p, name, line, column);
+
     AstNode *node = ast_new(AST_IDENTIFIER, line, column);
-    if (!node)
-    {
+    if (!node) {
         free(name);
         set_error(p, PARSER_INTERNAL_ERROR);
         return NULL;
     }
     node->as.identifier.name = name;
-    return node;
+    // Pokracovanie ako x + 3 alebo x >= 10 spracuje Expression.
+    return expression_parse_from_prefix(p, node);
 }
 
 /* Prikaz musi skoncit pred koncom riadka, bodkociarkou alebo koncom bloku. */
@@ -473,6 +519,9 @@ static AstNode *parse_identifier_statement(Parser *p)
         }
         return node;
     }
+    name = parse_builtin_qualified_name(p, name);
+    if (!name)
+        return NULL;
     AstNode *expr = NULL;
     // Lava zatvorka po nazve obvykle zacina zoznam argumentov.
     if (p->current.type == TOKEN_LPAREN)
@@ -487,6 +536,8 @@ static AstNode *parse_identifier_statement(Parser *p)
             return NULL;
         }
         expr->as.identifier.name = name;
+        // Samostatny identifikator moze pokracovat operatorom.
+        expr = expression_parse_from_prefix(p, expr);
     }
     if (!expr)
         return NULL;
