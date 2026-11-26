@@ -76,6 +76,85 @@ static void gen_binary(AstNode *expr)
     }
 }
 
+static void put_string_literal(FILE *f, const char *text, bool multiline)
+{
+    (void)multiline;
+    fputs("string@", f);
+    for (const char *p = text; *p; p++)
+        put_string_char(f, (unsigned char)*p);
+}
+
+static void put_string_char(FILE *f, unsigned char c)
+{
+    if (c <= 32 || c == '#' || c == '\\')
+        fprintf(f, "\\%03u", (unsigned)c);
+    else
+        fputc(c, f);
+}
+
+static void put_int_literal(FILE *f, const char *text)
+{
+    fputs("int@", f);
+    for (const char *p = text; *p; p++)
+        if (*p != '_')
+            fputc(*p, f);
+}
+ 
+static void put_double_literal(const char *text)
+{
+    size_t n = strlen(text);
+    char *tmp = malloc(n + 1);
+    if (!tmp) {
+        current_state.error = true;
+        return;
+    }
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++)
+        if (text[i] != '_' && text[i] != 'd' && text[i] != 'D')
+            tmp[k++] = text[i];
+    tmp[k] = '\0';
+    fprintf(current_state.out, "float@%a", strtod(tmp, NULL));
+    free(tmp);
+}
+
+static void gen_literal(const AstNode *lit)
+{
+    const char *text = lit->as.literal.text ? lit->as.literal.text : "";
+ 
+    fputs("PUSHS ", current_state.out);
+    switch (lit->as.literal.token_type) 
+    {
+        case TOKEN_INT_LITERAL: put_int_literal(current_state.out, text); break;
+        case TOKEN_DOUBLE_LITERAL: put_double_literal(text); break;
+        case TOKEN_STRING_LITERAL: put_string_literal(current_state.out, text, false); break;
+        case TOKEN_MULTILINE_STRING_LITERAL: put_string_literal(current_state.out, text, true); break;
+        case TOKEN_LPAREN:
+        case TOKEN_RPAREN:
+        case TOKEN_KW_UNIT: fputs("nil@nil", current_state.out); break;
+        default:
+            current_state.error = true;
+            break;
+    }
+    fputc('\n', current_state.out);
+}
+
+typedef struct 
+{
+    const char *name;
+    unsigned id;
+} Var;
+
+static Var var_of(const AstNode *decl)
+{
+    if (decl && decl->kind == AST_VAR_DECL)
+        return (Var){ decl->as.var_decl.name, decl->as.var_decl.id };
+    if (decl && decl->kind == AST_PARAMETER)
+        return (Var){ decl->as.parameter.name, decl->as.parameter.id };
+    
+    current_state.error = true;
+    return (Var){ "$invalid", 0 };
+}
+
 static void gen_expr(const AstNode *expr)
 {
     if (!expr)
@@ -87,7 +166,7 @@ static void gen_expr(const AstNode *expr)
     switch (expr->kind)
     {
         case AST_LITERAL:
-            gen_literal();
+            gen_literal(expr);
             break;
         case AST_UNARY:
             gen_expr(expr->as.unary.operand);
@@ -95,8 +174,10 @@ static void gen_expr(const AstNode *expr)
         case AST_BINARY:
             gen_binary(expr);
         case AST_IDENTIFIER:
-            //gen_identifier();
-            emit("# identifier");
+        {
+            Var v = var_of(expr->as.identifier.decl);
+            emit("PUSHS LF@%s$%u", v.name, v.id);
+        }
         case AST_CALL:
             //gen_call();
             emit("# call");
