@@ -223,9 +223,7 @@ static AstNode *parse_term(Parser *p)
     return node;
 }
 
-/* AI pomoc: rozpoznanie kvalifikovaneho volania kniznice ifj26.
- * Navrh: oprav kompatibilitu parsera s AST a semantikou vetvy generator.
- * Semantika registruje vstavane funkcie pod kratkym nazvom, preto
+/* Semantika registruje vstavane funkcie pod kratkym nazvom, preto
  * ifj26.print(...) reprezentujeme ako AST_CALL s nazvom print.
  * Vlastnictvo vstupneho name prebera tato funkcia. */
 static char *parse_builtin_qualified_name(Parser *p, char *name)
