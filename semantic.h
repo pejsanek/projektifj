@@ -1,8 +1,8 @@
 /* Projekt IFJ 2026
-*  Pavol Kováčik (xkovacp00)
-*
-*  Definuje semanticky kontext, chybove kody a rozhranie semantickej analyzy.
-*/
+ *  Pavol Kováčik (xkovacp00)
+ *
+ *  Definuje semanticky kontext, chybove kody a rozhranie semantickej analyzy.
+ */
 
 #ifndef SEMANTIC_H
 #define SEMANTIC_H

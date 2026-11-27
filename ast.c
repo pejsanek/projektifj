@@ -1,8 +1,8 @@
 /* Projekt IFJ 2026
-*  Martin Žirko (xzirkom00)
-*
-*  Zabezpecuje vytvaranie a uvolnovanie uzlov abstraktneho syntaktickeho stromu a kopirovanie retazcov.
-*/
+ *  Martin Žirko (xzirkom00)
+ *
+ *  Zabezpecuje vytvaranie a uvolnovanie uzlov abstraktneho syntaktickeho stromu a kopirovanie retazcov.
+ */
 
 #include "ast.h"
 

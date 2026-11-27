@@ -1,8 +1,8 @@
 /* Projekt IFJ 2026
-*  Alexander Vanoch (xvanoca00)
-*
-*  Generátor finálneho kódu, prechádza AST a SymTable a z toho postupne na výstup generuje výstupný kód IFJcode26
-*/
+ *  Alexander Vanoch (xvanoca00)
+ *
+ *  Generátor finálneho kódu, prechádza AST a SymTable a z toho postupne na výstup generuje výstupný kód IFJcode26
+ */
 
 #include "gen.h"
 
@@ -10,10 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define T1 "GF@$t1" //pomocne premenne
+#define T1 "GF@$t1" // pomocne premenne
 #define T2 "GF@$t2"
 #define T3 "GF@$t3"
-#define TRASH "GF@$trash" //premenna na mazanie poloziek zo zasobniku
+#define TRASH "GF@$trash" // premenna na mazanie poloziek zo zasobniku
 
 typedef struct
 {
@@ -21,10 +21,10 @@ typedef struct
     SymTable table;
 
     AstType func_ret;
-    unsigned next_label; //id pre generovane navestia aby neboli konflikty
+    unsigned next_label; // id pre generovane navestia aby neboli konflikty
 
-    bool substr; //je potrebne funkciu substr
-    bool error; //nastala chyba niekde?
+    bool substr; // je potrebne funkciu substr
+    bool error;  // nastala chyba niekde?
 } gen_state;
 
 static gen_state current_state;
@@ -47,7 +47,7 @@ static void emit(const char *fmt, ...)
     fputc('\n', current_state.out);
 }
 
-//vstavaná funkcia ord
+// vstavaná funkcia ord
 static void gen_ord()
 {
     unsigned l = new_label();
@@ -66,7 +66,7 @@ static void gen_ord()
     emit("LABEL $ord$%u$end", l);
 }
 
-//READ s nahradnou hodnotou pri chybe/EOF (READ vtedy vracia nil)
+// READ s nahradnou hodnotou pri chybe/EOF (READ vtedy vracia nil)
 static void gen_read(const char *type, const char *fallback)
 {
     unsigned l = new_label();
@@ -124,7 +124,7 @@ static void gen_substr_function()
         emit("%s", code[i]);
 }
 
-static void gen_builtin(const char *name, const AstNode *arg) //generuje vstavanu funkciu podla nazvu
+static void gen_builtin(const char *name, const AstNode *arg) // generuje vstavanu funkciu podla nazvu
 {
     // typ prveho argumentu (pre print a toStr s parametrom Any)
     AstType at = arg ? arg->inferred_type : AST_TYPE_UNKNOWN;
@@ -197,7 +197,7 @@ static bool is_numeric(AstType t)
     return t == AST_TYPE_INT || t == AST_TYPE_DOUBLE;
 }
 
-static void gen_binary(const AstNode *expr) //generuje operator s dvoma operandami
+static void gen_binary(const AstNode *expr) // generuje operator s dvoma operandami
 {
     const AstNode *left = expr->as.binary.left;
     const AstNode *right = expr->as.binary.right;
@@ -478,7 +478,7 @@ static void gen_body(const AstNode *n) // telo vetyy if, while, atd..
     }
 }
 
-static void gen_stmt(const AstNode *s) //generuje príkaz
+static void gen_stmt(const AstNode *s) // generuje príkaz
 {
     switch (s->kind)
     {

@@ -1,8 +1,8 @@
 /* Projekt IFJ 2026
-*  Martin Žirko (xzirkom00)
-*
-*  	Definuje kategorie operatorov a rozhranie na urcovanie precedencnych vztahov.
-*/
+ *  Martin Žirko (xzirkom00)
+ *
+ *  Definuje kategorie operatorov a rozhranie na urcovanie precedencnych vztahov.
+ */
 
 #ifndef EXPRESSION_PRECEDENCE_H
 #define EXPRESSION_PRECEDENCE_H

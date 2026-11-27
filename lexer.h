@@ -1,8 +1,8 @@
 /* Projekt IFJ 2026
-*  Marián Heimlich (xheimlm00)
-*
-*  Definuje strukturu lexera a jeho verejne rozhranie.
-*/
+ *  Marián Heimlich (xheimlm00)
+ *
+ *  Definuje strukturu lexera a jeho verejne rozhranie.
+ */
 
 #ifndef LEXER_H
 #define LEXER_H

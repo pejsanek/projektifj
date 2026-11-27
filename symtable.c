@@ -1,8 +1,8 @@
 /* Projekt IFJ 2026
-*  Pavol Kováčik (xkovacp00)
-*
-*  Implementuje tabulku symbolov pomocou vyskovo vyvazeneho binarneho vyhladavacieho stromu (AVL).
-*/
+ *  Pavol Kováčik (xkovacp00)
+ *
+ *  Implementuje tabulku symbolov pomocou vyskovo vyvazeneho binarneho vyhladavacieho stromu (AVL).
+ */
 
 #include "symtable.h"
 #include <stdlib.h>
