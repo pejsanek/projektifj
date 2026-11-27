@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Pavol Kováčik (xkovacp00)
+*
+*  Kontroluje semanticku spravnost programu, datove typy, rozsahy platnosti identifikatorov a volania funkcii.
+*/
+
 #include "semantic.h"
 #include <stdlib.h>
 #include <string.h>

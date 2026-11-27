@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Martin Žirko (xzirkom00)
+*
+*  	Urcuje precedencne vztahy medzi operatormi na zaklade ich priority a asociativity.
+*/
+
 /*
  * Vysledok: '<' = vloz prichadzajuci operator na zasobnik,
  *           '>' = najprv spracuj operator zo zasobnika,

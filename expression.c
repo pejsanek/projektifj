@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Martin Žirko (xzirkom00)
+*
+*  Spracovava zakladne operandy vyrazov, literaly, identifikatory a volania funkcii.
+*/
+
 #include "expression.h"
 
 /* Nastavime chybu iba vtedy, ak parser nema skor zaznamenanu chybu. */

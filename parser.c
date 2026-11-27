@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Martin Žirko (xzirkom00)
+*
+*  Vykonava syntakticku analyzu metodou rekurzivneho zostupu a vytvara AST programu.
+*/
+
 #include "parser.h"
 #include "expression.h"
 #include <stdlib.h>

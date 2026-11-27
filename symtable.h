@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Pavol Kováčik (xkovacp00)
+*
+*  Definuje datove struktury a rozhranie tabulky symbolov.
+*/
+
 #ifndef SYMTABLE_H
 #define SYMTABLE_H
 

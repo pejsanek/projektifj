@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Martin Žirko (xzirkom00)
+*
+*  Definuje strukturu AST, druhy uzlov, datove typy a rozhranie na pracu so stromom.
+*/
+
 #ifndef AST_H
 #define AST_H
 

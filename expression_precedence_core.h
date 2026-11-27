@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Martin Žirko (xzirkom00)
+*
+*  Deklaruje funkcie jadra precedencnej analyzy.
+*/
+
 #ifndef EXPRESSION_PRECEDENCE_CORE_H
 #define EXPRESSION_PRECEDENCE_CORE_H
 #include "expression.h"

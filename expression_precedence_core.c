@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Martin Žirko (xzirkom00)
+*
+*  Implementuje precedencnu analyzu pomocou zasobnikov operatorov a operandov a vytvara AST vyrazov.
+*/
+
 #include "expression.h"
 #include "expression_precedence.h"
 

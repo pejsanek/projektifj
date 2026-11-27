@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Martin Žirko (xzirkom00)
+*
+*  	Definuje verejne rozhranie modulu vyrazovej analyzy.
+*/
+
 #ifndef EXPRESSION_H
 #define EXPRESSION_H
 

@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Martin Žirko (xzirkom00)
+*
+*  Definuje strukturu parsera, navratove kody a verejne rozhranie syntaktickej analyzy.
+*/
+
 #ifndef PARSER_H
 #define PARSER_H
 

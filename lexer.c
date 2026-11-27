@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Marián Heimlich (xheimlm00)
+*
+*  Nacitava zdrojovy kod a rozpoznava tokeny, klucove slova, literaly, operatory a odsadenie.
+*/
+
 #include "lexer.h"
 
 #include <stdlib.h>

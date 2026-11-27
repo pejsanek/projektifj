@@ -1,3 +1,9 @@
+/* Projekt IFJ 2026
+*  Marián Heimlich (xheimlm00)
+*
+*  Definuje druhy tokenov a strukturu tokenu.
+*/
+
 #ifndef TOKEN_H
 #define TOKEN_H
 
